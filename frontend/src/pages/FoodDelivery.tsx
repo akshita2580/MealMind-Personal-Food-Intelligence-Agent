@@ -225,8 +225,16 @@ export default function FoodDelivery() {
               depth++
             }
             const results = Array.isArray(payload) ? payload : (payload && 'items' in payload && Array.isArray(payload.items) ? payload.items : [])
-            const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
-            const match = results.find((candidate: MenuItem) => normalize(candidate.name || candidate.item_name || '') === normalize(itemName))
+            // More tolerant normalization - preserves word boundaries for better matching
+            const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim()
+            // Also create a version without spaces for fallback matching
+            const normalizeNoSpace = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
+            const targetNorm = normalize(itemName)
+            const targetNormNoSpace = normalizeNoSpace(itemName)
+            const match = results.find((candidate: MenuItem) => {
+              const candName = candidate.name || candidate.item_name || ''
+              return normalize(candName) === targetNorm || normalizeNoSpace(candName) === targetNormNoSpace
+            })
             const matchedItemId = match?.menu_item_id || match?.menuItemId || match?.item_id || match?.id
             if (match && matchedItemId) {
               const originalPrice = entry.item.price ?? entry.item.item_price
@@ -277,8 +285,16 @@ export default function FoodDelivery() {
           depth++
         }
         const results = Array.isArray(payload) ? payload : (payload && 'items' in payload && Array.isArray(payload.items) ? payload.items : [])
-        const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
-        const match = results.find((candidate: MenuItem) => normalize(candidate.name || candidate.item_name || '') === normalize(itemName))
+        // More tolerant normalization - preserves word boundaries for better matching
+        const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim()
+        // Also create a version without spaces for fallback matching
+        const normalizeNoSpace = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
+        const targetNorm = normalize(itemName)
+        const targetNormNoSpace = normalizeNoSpace(itemName)
+        const match = results.find((candidate: MenuItem) => {
+          const candName = candidate.name || candidate.item_name || ''
+          return normalize(candName) === targetNorm || normalizeNoSpace(candName) === targetNormNoSpace
+        })
         // Swiggy returns the orderable item ID under different field names - check all of them
         const matchedItemId = match?.menu_item_id || match?.menuItemId || match?.item_id || match?.id
         if (!matchedItemId) {
