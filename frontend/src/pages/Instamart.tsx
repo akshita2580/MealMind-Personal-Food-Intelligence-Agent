@@ -1,10 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, memo } from 'react'
 import { MapPin, Search, ShoppingCart, Package, Plus, Minus, Trash2, X, Loader2 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
-import { getAddresses, searchProducts, getInstamartCart, updateInstamartCart, clearInstamartCart } from '@/services/api'
+import { getAddresses, searchProducts, getInstamartCart, updateInstamartCart, clearInstamartCart, type InstamartProduct } from '@/services/api'
+import { AddressSelector } from '@/components/ui/address-selector'
+import { VirtualizedGrid } from '@/components/ui/VirtualizedGrid'
 
 interface Address {
   id: string;
@@ -14,58 +16,12 @@ interface Address {
   phoneNumber?: string;
 }
 
-interface Product {
-  // ID fields
-  productId?: string;
-  id?: string;
-  spinId?: string;
-  product_id?: string;
-  parentProductId?: string;
-
-  // Name fields
-  displayName?: string;
-  name?: string;
-  product_name?: string;
-  title?: string;
-
-  // Brand and metadata
-  brand?: string;
-  inStock?: boolean;
-  isAvail?: boolean;
-  isPromoted?: boolean;
-  badges?: any[];
-
-  // Variations (Swiggy Instamart structure)
-  variations?: Array<{
-    spinId?: string;
-    price?: any;
-    mrp?: number;
-    quantity?: string;
-    size?: string;
-    quantityDescription?: string;
-  }>;
-
-  // Direct price fields (fallback)
-  price?: number;
-  product_price?: number;
-  mrp?: number;
-
-  // Image fields
-  image_url?: string;
-  imageUrl?: string;
-  image?: string;
-
-  // Other fields
-  category?: string;
-  quantity?: string;
-  pack_size?: string;
-  size?: string;
-}
+type Product = InstamartProduct;
 
 interface CartItem {
   spinId: string;
   quantity: number;
-  product?: Product;
+  product?: InstamartProduct;
   // For display
   name?: string;
   brand?: string;
@@ -92,15 +48,15 @@ export default function Instamart() {
 
   // Load addresses on mount
   useEffect(() => {
-    loadAddresses()
+    void loadAddresses()
   }, [])
 
   // Load cart when address is selected
   useEffect(() => {
     if (selectedAddress) {
-      loadCart()
+      void loadCart()
     }
-  }, [selectedAddress])
+  }, [selectedAddress, loadCart])
 
   const loadAddresses = async () => {
     try {
@@ -124,7 +80,7 @@ export default function Instamart() {
     }
   }
 
-  const loadCart = async () => {
+  const loadCart = async (): Promise<void> => {
     if (!selectedAddress) return
 
     try {
@@ -132,7 +88,7 @@ export default function Instamart() {
       const data = await getInstamartCart(selectedAddress.id)
       console.log('Cart response:', data)
       console.log('Cart items:', data.items)
-      
+
       if (data.success === false) {
         throw new Error(data.error?.message || 'Swiggy could not load the Instamart cart')
       }
@@ -142,11 +98,11 @@ export default function Instamart() {
       if (data.items && Array.isArray(data.items)) {
         for (const item of data.items) {
           console.log('Processing cart item:', item)
-          
+
           // Extract product info from item
-          const product = item.product || item || {}
+          const product: InstamartProduct = item.product || item as unknown as InstamartProduct
           console.log('Product data:', product)
-          
+
           // Extract price - try multiple structures
           let price = 0
           if (product.variations && Array.isArray(product.variations) && product.variations.length > 0) {
@@ -157,12 +113,12 @@ export default function Instamart() {
           if (!price) {
             price = product.price || product.product_price || product.mrp || 0
           }
-          
+
           // Extract name
           const name = product.displayName || product.name || product.product_name || product.title || 'Product'
-          
+
           console.log('Extracted price:', price, 'name:', name)
-          
+
           items.push({
             spinId: item.spinId,
             quantity: item.quantity,
@@ -238,18 +194,18 @@ export default function Instamart() {
     // Get spinId from the first variation (Swiggy expects variation-level spinId, not product-level)
     // Fallback to product-level IDs if no variations exist
     const spinId = product.variations?.[0]?.spinId || product.spinId || product.productId || product.id || product.product_id || productId
-    updateCartItem(spinId, 1, product)
+    void updateCartItem(spinId, 1, product)
   }
 
   const handleIncrement = (spinId: string, currentQuantity: number, product?: Product) => {
-    updateCartItem(spinId, currentQuantity + 1, product)
+    void updateCartItem(spinId, currentQuantity + 1, product)
   }
 
   const handleDecrement = (spinId: string, currentQuantity: number, product?: Product) => {
     if (currentQuantity <= 1) {
-      updateCartItem(spinId, 0, product)
+      void updateCartItem(spinId, 0, product)
     } else {
-      updateCartItem(spinId, currentQuantity - 1, product)
+      void updateCartItem(spinId, currentQuantity - 1, product)
     }
   }
 
@@ -287,18 +243,21 @@ export default function Instamart() {
       if (Array.isArray(data)) {
         console.log('Response is array, length:', data.length)
         productsList = data
-      } else if (data.products && Array.isArray(data.products)) {
-        console.log('Found products array, length:', data.products.length)
-        productsList = data.products
-      } else if (data.items && Array.isArray(data.items)) {
-        console.log('Found items array, length:', data.items.length)
-        productsList = data.items
-      } else if (data.data && Array.isArray(data.data)) {
-        console.log('Found data array, length:', data.data.length)
-        productsList = data.data
       } else {
-        console.log('Could not find products array in response')
-        console.log('Full response:', JSON.stringify(data, null, 2))
+        // data is already narrowed to SearchProductsResponse
+        if (data.products && Array.isArray(data.products)) {
+          console.log('Found products array, length:', data.products.length)
+          productsList = data.products
+        } else if (data.items && Array.isArray(data.items)) {
+          console.log('Found items array, length:', data.items.length)
+          productsList = data.items
+        } else if (data.data && Array.isArray(data.data)) {
+          console.log('Found data array, length:', data.data.length)
+          productsList = data.data
+        } else {
+          console.log('Could not find products array in response')
+          console.log('Full response:', JSON.stringify(data, null, 2))
+        }
       }
 
       console.log('=== EXTRACTED PRODUCTS ===')
@@ -350,6 +309,104 @@ export default function Instamart() {
     return product.variations?.[0]?.spinId || product.spinId || product.productId || product.id || product.product_id || `product-${idx}`;
   }
 
+  // Memoized Product Card Component
+  interface ProductCardProps {
+    product: Product
+    idx: number
+    formatPrice: (price: number) => string
+    getProductPrice: (product: Product) => number
+    getProductQty: (product: Product) => string
+    getProductImage: (product: Product) => string | undefined
+    getProductId: (product: Product, idx: number) => string
+    inCartQuantity: number
+    isUpdating: boolean
+    onAddToCart: (product: Product, productId: string) => void
+    onIncrement: (spinId: string, currentQuantity: number, product?: Product) => void
+    onDecrement: (spinId: string, currentQuantity: number, product?: Product) => void
+  }
+
+  const ProductCard = memo(function ProductCard({
+    product,
+    idx,
+    formatPrice,
+    getProductPrice,
+    getProductQty,
+    getProductImage,
+    getProductId,
+    inCartQuantity,
+    isUpdating,
+    onAddToCart,
+    onIncrement,
+    onDecrement,
+  }: ProductCardProps) {
+    const productName = product.displayName || product.name || product.product_name || product.title || 'Product';
+    const productBrand = product.brand || '';
+    const productPrice = getProductPrice(product);
+    const productQty = getProductQty(product);
+    const productImage = getProductImage(product);
+    const productId = getProductId(product, idx);
+
+    return (
+      <Card key={productId} className="hover:shadow-md transition-shadow">
+        <CardContent className="p-4">
+          {productImage && (
+            <img
+              src={productImage}
+              alt={productName}
+              className="w-full h-32 object-cover rounded-lg mb-3"
+              onError={(e) => { e.currentTarget.style.display = 'none' }}
+              loading="lazy"
+            />
+          )}
+          <h3 className="font-semibold text-sm mb-1 line-clamp-2">
+            {productName}
+            {productBrand && <span className="text-xs text-muted-foreground ml-1">by {productBrand}</span>}
+          </h3>
+          {productQty && (
+            <p className="text-xs text-muted-foreground mb-2">{productQty}</p>
+          )}
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-primary">
+              {productPrice > 0 ? formatPrice(productPrice) : 'Price unavailable'}
+            </span>
+            {inCartQuantity > 0 ? (
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => { void onDecrement(productId, inCartQuantity, product) }}
+                  disabled={isUpdating}
+                  aria-label="Decrease quantity"
+                >
+                  {isUpdating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Minus className="h-4 w-4" />}
+                </Button>
+                <span className="w-8 text-center font-medium">{inCartQuantity}</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => { void onIncrement(productId, inCartQuantity, product) }}
+                  disabled={isUpdating}
+                  aria-label="Increase quantity"
+                >
+                  {isUpdating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                </Button>
+              </div>
+            ) : (
+              <Button
+                size="sm"
+                onClick={() => { void onAddToCart(product, productId) }}
+                disabled={isUpdating}
+              >
+                {isUpdating ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Plus className="h-4 w-4 mr-1" />}
+                Add
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    )
+  })
+
   const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0)
 
   if (loading) {
@@ -376,38 +433,12 @@ export default function Instamart() {
       </div>
 
       {/* Address Selection */}
-      {addresses.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <MapPin className="h-5 w-5" />
-              Delivery Address
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              {addresses.map((addr, idx) => (
-                <div
-                  key={addr.id || idx}
-                  onClick={() => setSelectedAddress(addr)}
-                  className={`p-3 border rounded-lg cursor-pointer transition-colors ${
-                    selectedAddress?.id === addr.id
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border hover:border-primary/50'
-                  }`}
-                >
-                  <p className="font-medium">{addr.addressLine || 'Address not available'}</p>
-                  {addr.addressTag && (
-                    <span className="inline-block mt-1 text-xs bg-secondary px-2 py-1 rounded">
-                      {addr.addressTag}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      <AddressSelector
+        addresses={addresses}
+        selectedAddress={selectedAddress}
+        onSelect={setSelectedAddress}
+        placeholder="Select delivery address to shop groceries"
+      />
 
       {/* Search */}
       {selectedAddress && (
@@ -426,11 +457,11 @@ export default function Instamart() {
                   placeholder="Search for milk, eggs, vegetables..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+                  onKeyPress={(e) => { if (e.key === 'Enter') { void handleSearch() } }}
                   className="pl-10"
                 />
               </div>
-              <Button onClick={handleSearch} disabled={searching || !searchQuery.trim()}>
+              <Button onClick={() => { void handleSearch() }} disabled={searching || !searchQuery.trim()}>
                 {searching ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : 'Search'}
                 {searching ? 'Searching...' : 'Search'}
               </Button>
@@ -454,13 +485,14 @@ export default function Instamart() {
           <h2 className="text-xl font-semibold mb-4">
             Found {products.length} product{products.length > 1 ? 's' : ''}
           </h2>
-          <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-4">
-            {products.map((product, idx) => {
-              const productName = product.displayName || product.name || product.product_name || product.title || 'Product';
-              const productBrand = product.brand || '';
-              const productPrice = getProductPrice(product);
-              const productQty = getProductQty(product);
-              const productImage = getProductImage(product);
+          <VirtualizedGrid<Product>
+            items={products}
+            columns={{ base: 1, md: 2, lg: 3, xl: 4 }}
+            itemHeight={320}
+            containerHeight={700}
+            gap={16}
+            itemKey={(product, idx) => getProductId(product, idx)}
+            renderItem={(product, idx) => {
               const productId = getProductId(product, idx);
 
               // Find matching cart item
@@ -469,67 +501,23 @@ export default function Instamart() {
               const isUpdating = cartUpdating === productId
 
               return (
-                <Card key={productId} className="hover:shadow-md transition-shadow">
-                  <CardContent className="p-4">
-                    {productImage && (
-                      <img
-                        src={productImage}
-                        alt={productName}
-                        className="w-full h-32 object-cover rounded-lg mb-3"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none'
-                        }}
-                      />
-                    )}
-                    <h3 className="font-semibold text-sm mb-1 line-clamp-2">
-                      {productName}
-                      {productBrand && <span className="text-xs text-muted-foreground ml-1">by {productBrand}</span>}
-                    </h3>
-                    {productQty && (
-                      <p className="text-xs text-muted-foreground mb-2">{productQty}</p>
-                    )}
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-primary">
-                        {productPrice > 0 ? formatPrice(productPrice) : 'Price unavailable'}
-                      </span>
-                      {inCartQuantity > 0 ? (
-                        <div className="flex items-center gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleDecrement(productId, inCartQuantity, product)}
-                            disabled={isUpdating}
-                            aria-label="Decrease quantity"
-                          >
-                            {isUpdating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Minus className="h-4 w-4" />}
-                          </Button>
-                          <span className="w-8 text-center font-medium">{inCartQuantity}</span>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleIncrement(productId, inCartQuantity, product)}
-                            disabled={isUpdating}
-                            aria-label="Increase quantity"
-                          >
-                            {isUpdating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                          </Button>
-                        </div>
-                      ) : (
-                        <Button
-                          size="sm"
-                          onClick={() => handleAddToCart(product, productId)}
-                          disabled={isUpdating}
-                        >
-                          {isUpdating ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Plus className="h-4 w-4 mr-1" />}
-                          Add
-                        </Button>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
+                <ProductCard
+                  product={product}
+                  idx={idx}
+                  formatPrice={formatPrice}
+                  getProductPrice={getProductPrice}
+                  getProductQty={getProductQty}
+                  getProductImage={getProductImage}
+                  getProductId={getProductId}
+                  inCartQuantity={inCartQuantity}
+                  isUpdating={isUpdating}
+                  onAddToCart={handleAddToCart}
+                  onIncrement={handleIncrement}
+                  onDecrement={handleDecrement}
+                />
               )
-            })}
-          </div>
+            }}
+          />
         </div>
       )}
 
@@ -566,7 +554,7 @@ export default function Instamart() {
               <h2 className="text-xl font-semibold">Your Cart</h2>
               <div className="flex items-center gap-2">
                 {cartItemCount > 0 && (
-                  <Button variant="ghost" size="sm" onClick={handleClearCart} disabled={cartLoading}>
+                  <Button variant="ghost" size="sm" onClick={() => { void handleClearCart() }} disabled={cartLoading}>
                     <Trash2 className="h-4 w-4 mr-1" />
                     Clear
                   </Button>
@@ -611,7 +599,7 @@ export default function Instamart() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => handleDecrement(item.spinId, item.quantity, item.product)}
+                            onClick={() => { void handleDecrement(item.spinId, item.quantity, item.product) }}
                             disabled={cartUpdating === item.spinId}
                             aria-label="Decrease quantity"
                           >
@@ -621,7 +609,7 @@ export default function Instamart() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => handleIncrement(item.spinId, item.quantity, item.product)}
+                            onClick={() => { void handleIncrement(item.spinId, item.quantity, item.product) }}
                             disabled={cartUpdating === item.spinId}
                             aria-label="Increase quantity"
                           >
@@ -630,7 +618,7 @@ export default function Instamart() {
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => updateCartItem(item.spinId, 0, item.product)}
+                            onClick={() => { void updateCartItem(item.spinId, 0, item.product) }}
                             disabled={cartUpdating === item.spinId}
                             className="ml-2 text-destructive hover:text-destructive"
                             aria-label="Remove item"
@@ -672,7 +660,7 @@ export default function Instamart() {
         <div className="fixed bottom-6 right-6 z-50">
           <Button
             className="bg-primary text-primary-foreground px-5 py-3 rounded-full shadow-2xl flex items-center gap-3"
-            onClick={() => setShowCart(true)}
+            onClick={() => { setShowCart(true) }}
           >
             <ShoppingCart className="h-5 w-5" />
             <span className="font-semibold text-sm">

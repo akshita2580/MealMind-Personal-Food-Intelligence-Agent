@@ -1,12 +1,13 @@
 import { useEffect, useContext, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { AuthContext } from '../context/AuthContext'
+import { AuthContext } from '../context/AuthContextType'
+import type { AuthContextType } from '../context/AuthContextType'
 import { syncOrders } from '@/services/api'
 import { toast } from 'sonner'
 
 export default function OAuthCallback() {
   const navigate = useNavigate()
-  const { checkAuth, isAuthenticated } = useContext(AuthContext)
+  const { checkAuth, isAuthenticated } = useContext(AuthContext) as AuthContextType
   const [searchParams] = useSearchParams()
   const [checking, setChecking] = useState(true)
   const [syncing, setSyncing] = useState(false)
@@ -16,7 +17,7 @@ export default function OAuthCallback() {
     // Extract session_id from URL and store it
     const handleCallback = async () => {
       console.log('OAuthCallback: Processing OAuth callback...')
-      
+
       const sessionId = searchParams.get('session_id')
       if (sessionId) {
         console.log('OAuthCallback: Session ID received, storing...')
@@ -29,14 +30,14 @@ export default function OAuthCallback() {
         setChecking(false)
         return
       }
-      
+
       console.log('OAuthCallback: Checking authentication...')
       await checkAuth() // Refresh auth state with new session
       setChecking(false)
       console.log('OAuthCallback: Auth check complete')
     }
-    
-    handleCallback()
+
+    void handleCallback()
   }, [checkAuth, searchParams])
   
   // Redirect after auth check completes
@@ -67,8 +68,8 @@ export default function OAuthCallback() {
             }, 1000)
           }
         }
-        
-        autoSyncOrders()
+
+        void autoSyncOrders()
       } else {
         setError('Authentication failed. Please try again.')
       }

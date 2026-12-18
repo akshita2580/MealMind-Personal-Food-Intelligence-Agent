@@ -12,7 +12,7 @@ interface Insight {
   value?: number | string | null;
   unit?: string | null;
   period?: string | null;
-  supporting_data?: Record<string, any>;
+  supporting_data?: Record<string, unknown>;
 }
 
 interface InsightsData {
@@ -27,14 +27,14 @@ export default function InsightsPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    loadInsights()
+    void loadInsights()
   }, [])
 
   const loadInsights = async () => {
     try {
       setLoading(true)
       setError(null)
-      const data = await getInsights()
+      const data: InsightsData = await getInsights()
       console.log('Insights data:', data)
       setInsights(data)
     } catch (err) {
@@ -105,7 +105,7 @@ export default function InsightsPage() {
             <CardDescription>{error}</CardDescription>
           </CardHeader>
           <CardContent>
-            <Button onClick={loadInsights}>Try Again</Button>
+            <Button onClick={() => void loadInsights()}>Try Again</Button>
           </CardContent>
         </Card>
       </div>
@@ -129,7 +129,7 @@ export default function InsightsPage() {
             </p>
           )}
         </div>
-        <Button onClick={loadInsights} disabled={loading}>
+        <Button onClick={() => void loadInsights()} disabled={loading}>
           <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
           Refresh
         </Button>

@@ -3,7 +3,7 @@ import { MapPin, Search, UtensilsCrossed, Clock, Users } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { getAddresses, searchVenues } from '@/services/api'
+import { getAddresses, searchVenues, type Venue } from '@/services/api'
 
 interface Address {
   id: string;
@@ -13,16 +13,6 @@ interface Address {
   phoneNumber?: string;
   lat?: number;
   lng?: number;
-}
-
-interface Venue {
-  id: string;
-  name: string;
-  cuisine?: string[];
-  rating?: number;
-  cost_for_two?: string;
-  location?: string;
-  image_url?: string;
 }
 
 export default function Dineout() {
@@ -36,7 +26,7 @@ export default function Dineout() {
   const [bookingVenue, setBookingVenue] = useState<Venue | null>(null)
 
   useEffect(() => {
-    loadAddresses()
+    void loadAddresses()
   }, [])
 
   const loadAddresses = async () => {
@@ -45,7 +35,7 @@ export default function Dineout() {
       setError(null)
       const data = await getAddresses()
       console.log('Addresses response:', data)
-      
+
       if (data.addresses && data.addresses.length > 0) {
         console.log('First address:', data.addresses[0])
         setAddresses(data.addresses)
@@ -67,7 +57,7 @@ export default function Dineout() {
     try {
       setSearching(true)
       setError(null)
-      
+
       // Pass address info to search - backend can use addressId if lat/lng not available
       const data = await searchVenues(searchQuery, {
         addressId: selectedAddress.id,
@@ -76,17 +66,20 @@ export default function Dineout() {
       })
       console.log('Venue search results:', data)
       console.log('Venue search results type:', typeof data)
-      
+
       // Handle different response formats
-      let venuesList = []
+      let venuesList: Venue[] = []
       if (Array.isArray(data)) {
         venuesList = data
-      } else if (data.venues) {
-        venuesList = data.venues
-      } else if (data.restaurants) {
-        venuesList = data.restaurants
+      } else {
+        const typedData = data
+        if (typedData.venues) {
+          venuesList = typedData.venues
+        } else if (typedData.restaurants) {
+          venuesList = typedData.restaurants
+        }
       }
-      
+
       console.log('Parsed venues:', venuesList)
       setVenues(venuesList)
     } catch (err) {
@@ -172,11 +165,13 @@ export default function Dineout() {
                   placeholder="Search for restaurants, cuisines..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+                  onKeyPress={(e) => {
+                    if (e.key === 'Enter') void handleSearch()
+                  }}
                   className="pl-10"
                 />
               </div>
-              <Button onClick={handleSearch} disabled={searching || !searchQuery.trim()}>
+              <Button onClick={() => void handleSearch()} disabled={searching || !searchQuery.trim()}>
                 {searching ? 'Searching...' : 'Search'}
               </Button>
             </div>

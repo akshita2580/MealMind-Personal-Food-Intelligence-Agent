@@ -33,7 +33,7 @@ from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from sqlmodel import Session
 
 from .. import repository
@@ -289,9 +289,8 @@ class Insight(BaseModel):
         default_factory=dict,
         description="Additional context for future use"
     )
-    
-    class Config:
-        use_enum_values = True
+
+    model_config = ConfigDict(use_enum_values=True)
 
 
 # ---------------------------------------------------------------------------

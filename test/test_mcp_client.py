@@ -63,11 +63,23 @@ async def test_get_restaurant_menu_rejects_missing_ids_before_calling_upstream()
     call.assert_not_awaited()
 
 @pytest.mark.asyncio
-async def test_instamart_get_cart_uses_no_arguments():
+async def test_instamart_get_cart_uses_address_id():
     response = {"result": {"structuredContent": {"success": True, "items": []}}}
 
     with patch("src.swiggy_instamart_mcp._mcp_call", new=AsyncMock(return_value=response)) as call:
-        result = await get_cart("token", "legacy-address-argument")
+        result = await get_cart("token", "address-123")
+
+    assert result == {"success": True, "items": []}
+    call.assert_awaited_once_with("token", "get_cart", {"selectedAddressId": "address-123"})
+
+
+@pytest.mark.asyncio
+async def test_instamart_get_cart_works_without_address():
+    """Test that get_cart works when no address_id is provided."""
+    response = {"result": {"structuredContent": {"success": True, "items": []}}}
+
+    with patch("src.swiggy_instamart_mcp._mcp_call", new=AsyncMock(return_value=response)) as call:
+        result = await get_cart("token", None)
 
     assert result == {"success": True, "items": []}
     call.assert_awaited_once_with("token", "get_cart", {})

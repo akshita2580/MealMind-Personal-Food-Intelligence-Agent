@@ -62,34 +62,34 @@ class SwiggyAutoSyncScheduler:
         self._running = False
         logger.info("Swiggy auto-sync scheduler stopped")
     
-    def _run_sync_for_active_users(self) -> None:
+    async def _run_sync_for_active_users(self) -> None:
         """Run sync for all recently active users with valid Swiggy connections."""
         logger.info("Starting scheduled Swiggy sync for active users")
-        
+
         try:
             with get_session() as db:
                 # Find users with active web sessions in the activity window
                 cutoff = datetime.now(timezone.utc) - timedelta(minutes=USER_ACTIVITY_WINDOW_MINUTES)
-                
+
                 active_users = db.exec(
                     select(User).join(WebSession).where(
                         WebSession.last_used_at >= cutoff,
                         WebSession.expires_at > datetime.now(timezone.utc),
                     ).distinct().limit(MAX_ACTIVE_USERS_PER_RUN)
                 ).all()
-                
+
                 logger.info(f"Found {len(active_users)} active users for auto-sync")
-                
+
                 for user in active_users:
                     try:
-                        self._sync_user_orders(db, user.id)
+                        await self._sync_user_orders(db, user.id)
                     except Exception as e:
                         logger.error(f"Auto-sync failed for user {user.id}: {e}", exc_info=True)
-                        
+
         except Exception as e:
             logger.error(f"Scheduled sync job failed: {e}", exc_info=True)
     
-    def _sync_user_orders(self, db: Session, user_id: int) -> None:
+    async def _sync_user_orders(self, db: Session, user_id: int) -> None:
         """Sync orders for a single user."""
         # Check if user has valid Swiggy connection
         conn = db.exec(
@@ -98,11 +98,11 @@ class SwiggyAutoSyncScheduler:
                 SwiggyConnection.status == "CONNECTED",
             )
         ).first()
-        
+
         if not conn:
             logger.debug(f"User {user_id} has no active Swiggy connection")
             return
-        
+
         # Fix timezone comparison - make expires_at timezone-aware if needed
         if conn.expires_at:
             # Ensure expires_at is timezone-aware
@@ -110,11 +110,14 @@ class SwiggyAutoSyncScheduler:
                 expires_at_utc = conn.expires_at.replace(tzinfo=timezone.utc)
             else:
                 expires_at_utc = conn.expires_at
-            
+
             if expires_at_utc < datetime.now(timezone.utc):
                 logger.info(f"User {user_id} Swiggy token expired")
+                conn.status = "EXPIRED"
+                db.add(conn)
+                db.commit()
                 return
-        
+
         # Check if we synced recently (avoid too frequent syncs)
         recent_sync = db.exec(
             select(SwiggySyncLog).where(
@@ -124,26 +127,59 @@ class SwiggyAutoSyncScheduler:
                 SwiggySyncLog.started_at >= datetime.now(timezone.utc) - timedelta(minutes=SYNC_INTERVAL_MINUTES * 2),
             ).order_by(SwiggySyncLog.started_at.desc())
         ).first()
-        
+
         if recent_sync:
             logger.debug(f"User {user_id} synced recently, skipping")
             return
-        
-        # Get default address
-        # Note: We can't call async MCP from sync context easily
-        # For now, we'll skip auto-sync if no default address
-        # In production, you might want to store default address in user preferences
-        
-        logger.info(f"Auto-sync triggered for user {user_id}")
-        # The actual async sync would need to be handled differently
-        # For now, we just log and rely on manual sync from UI
-        # A full implementation would use a task queue (Celery/RQ) for async work
+
+        # Get user's addresses from Swiggy to find a default address
+        from src.swiggy_mcp_client import get_addresses
+        try:
+            addresses = await get_addresses(conn.access_token)
+            if not addresses:
+                logger.warning(f"User {user_id} has no addresses in Swiggy, skipping auto-sync")
+                return
+
+            # Find default address or use the first one
+            default_address = None
+            for addr in addresses:
+                if addr.get("isDefault") or addr.get("default"):
+                    default_address = addr
+                    break
+
+            if not default_address and addresses:
+                default_address = addresses[0]
+
+            if not default_address:
+                logger.warning(f"User {user_id} has no valid address for auto-sync")
+                return
+
+            address_id = default_address.get("id") or default_address.get("addressId")
+            if not address_id:
+                logger.warning(f"User {user_id} default address missing ID, skipping auto-sync")
+                return
+
+            logger.info(f"Starting auto-sync for user {user_id} with address {address_id}")
+
+            # Perform the actual sync
+            sync_service = SwiggySyncService(db)
+            result = await sync_service.sync_orders_from_swiggy(user_id, address_id)
+
+            logger.info(
+                f"Auto-sync completed for user {user_id}: "
+                f"new={result.new_orders}, updated={result.updated_orders}, "
+                f"skipped={result.skipped_duplicates}, failed={result.failed_orders}"
+            )
+
+        except Exception as e:
+            logger.error(f"Auto-sync failed for user {user_id}: {e}", exc_info=True)
+            # Don't re-raise, let the scheduler continue with other users
     
-    def trigger_sync_for_user(self, user_id: int) -> bool:
+    async def trigger_sync_for_user(self, user_id: int) -> bool:
         """Manually trigger sync for a specific user (called from API)."""
         try:
             with get_session() as db:
-                self._sync_user_orders(db, user_id)
+                await self._sync_user_orders(db, user_id)
             return True
         except Exception as e:
             logger.error(f"Manual trigger failed for user {user_id}: {e}")
