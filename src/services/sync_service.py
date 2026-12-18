@@ -143,7 +143,9 @@ class SwiggySyncService:
         if not conn:
             raise ValueError("No active Swiggy connection")
         
-        if conn.expires_at and conn.expires_at < datetime.now(timezone.utc):
+        # Compare naive UTC datetimes (stored as naive in DB)
+        now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+        if conn.expires_at and conn.expires_at < now_naive:
             conn.status = "EXPIRED"
             self.db.add(conn)
             self.db.commit()
@@ -439,7 +441,9 @@ class SwiggySyncService:
         if not conn:
             raise ValueError("No active Swiggy connection")
         
-        if conn.expires_at and conn.expires_at < datetime.now(timezone.utc):
+        # Compare naive UTC datetimes (stored as naive in DB)
+        now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+        if conn.expires_at and conn.expires_at < now_naive:
             conn.status = "EXPIRED"
             self.db.add(conn)
             self.db.commit()
@@ -512,7 +516,9 @@ class SwiggySyncService:
         
         connection_status = "disconnected"
         if conn:
-            if conn.expires_at and conn.expires_at < datetime.now(timezone.utc):
+            # Compare naive UTC datetimes (stored as naive in DB)
+            now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+            if conn.expires_at and conn.expires_at < now_naive:
                 connection_status = "expired"
             else:
                 connection_status = "connected"

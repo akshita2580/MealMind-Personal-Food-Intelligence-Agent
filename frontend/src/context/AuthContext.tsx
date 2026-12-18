@@ -1,16 +1,9 @@
-import { createContext, useState, useEffect, ReactNode } from 'react'
+import { useState, useEffect, ReactNode } from 'react'
+import { AuthContext } from './AuthContextType'
 
-interface AuthContextType {
-  isAuthenticated: boolean
-  loading: boolean
-  checkAuth: () => Promise<void>
+interface AuthStatusResponse {
+  authenticated: boolean
 }
-
-export const AuthContext = createContext<AuthContextType>({
-  isAuthenticated: false,
-  loading: true,
-  checkAuth: async () => {},
-})
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
@@ -19,25 +12,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const checkAuth = async () => {
     try {
       console.log('AuthContext: Checking authentication status...')
-      
+
       // Get session_id from localStorage
       const sessionId = localStorage.getItem('session_id')
       console.log('AuthContext: Session ID from localStorage:', sessionId ? 'present' : 'missing')
-      
+
       const headers: HeadersInit = {}
       if (sessionId) {
         headers['X-Session-ID'] = sessionId
       }
-      
+
       const response = await fetch('/api/auth/status', {
         credentials: 'include', // Still include for cookie fallback
         headers,
       })
-      
+
       console.log('AuthContext: /api/auth/status response:', response.status)
-      
+
       if (response.ok) {
-        const data = await response.json()
+        const data = await response.json() as AuthStatusResponse
         console.log('AuthContext: Auth data:', data)
         setIsAuthenticated(data.authenticated === true)
       } else {
@@ -53,11 +46,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    checkAuth()
+    void checkAuth()
   }, [])
 
+  const value = { isAuthenticated, loading, checkAuth } as const
+
   return (
-    <AuthContext.Provider value={{ isAuthenticated, loading, checkAuth }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   )

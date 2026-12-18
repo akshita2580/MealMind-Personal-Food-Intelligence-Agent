@@ -1,63 +1,21 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, memo } from 'react'
 import { MapPin, Search, UtensilsCrossed, ChevronRight, ArrowLeft, Plus, ShoppingCart } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { getAddresses, searchRestaurants, getRestaurantMenu, searchMenu, updateFoodCart, clearFoodCart, getPaymentOptions, type FeeBreakdownItem } from '@/services/api'
+import { getAddresses, searchRestaurants, getRestaurantMenu, searchMenu, updateFoodCart, clearFoodCart, getPaymentOptions, type FeeBreakdownItem, type Address, type Restaurant, type MenuItem, type CartVariant, type CartVariantsV2Group, type CartAddon, type SearchMenuResponse, type SearchRestaurantsResponse } from '@/services/api'
+import { AddressSelector } from '@/components/ui/address-selector'
+import { VirtualizedList } from '@/components/ui/virtualized-list'
 
-interface Address {
-  id: string;
-  addressLine: string;
-  addressCategory?: string;
-  addressTag?: string;
-  phoneNumber?: string;
-}
-
-interface Restaurant {
-  id: string;
-  name: string;
-  cuisine: string[];
-  rating: number;
-  delivery_time: string;
-  cost_for_two: string;
-  image_url?: string;
-}
-
-interface MenuItem {
-  id?: string;
-  menu_item_id?: string;
-  menuItemId?: string;
-  item_id?: string;
-  name?: string;
-  item_name?: string;
-  description?: string;
-  item_description?: string;
-  price?: number;
-  item_price?: number;
-  image_url?: string;
-  imageUrl?: string;
-  image?: string;
-  is_veg?: boolean;
-  category?: string;
-  hasVariants?: boolean;
-  hasAddons?: boolean;
-  variations?: Array<{ id?: string; name?: string; groupId?: string; default?: number; inStock?: number }>;
-  variantsV2?: Array<{ groupId?: string; name?: string; variations?: Array<{ id?: string; name?: string; default?: number; inStock?: number }> }>;
-  addons?: Array<{ groupId?: string; groupName?: string; minAddons?: number; maxAddons?: number; choices?: Array<{ id?: string; name?: string; price?: number }> }>;
-  selectedCartVariants?: any[];
-  selectedCartVariantsV2?: any[];
-  selectedCartAddons?: any[];
-}
-
-function selectSwiggyCustomizations(item: MenuItem): { variants?: any[]; variantsV2?: any[]; addons?: any[] } | null {
-  const choose = (label: string, options: any[]) => {
+function selectSwiggyCustomizations(item: MenuItem): { variants?: CartVariant[]; variantsV2?: CartVariantsV2Group[]; addons?: CartAddon[] } | null {
+  const choose = (label: string, options: CartVariant[]) => {
     const available = options.filter(option => option && option.inStock !== 0)
     if (available.length === 0) throw new Error(`No available options for ${label}`)
     // Auto-select first available option (no annoying prompt!)
     return available[0]
   }
 
-  const selected: { variants?: any[]; variantsV2?: any[]; addons?: any[] } = {}
+  const selected: { variants?: CartVariant[]; variantsV2?: CartVariantsV2Group[]; addons?: CartAddon[] } = {}
   if (item.variantsV2?.length) {
     selected.variantsV2 = []
     for (const group of item.variantsV2) {
@@ -81,7 +39,7 @@ function selectSwiggyCustomizations(item: MenuItem): { variants?: any[]; variant
     throw new Error('Swiggy requires a variant, but its search response did not include the available choices. Refresh the menu and retry.')
   }
 
-  const chosenAddons: any[] = []
+  const chosenAddons: CartAddon[] = []
   for (const group of item.addons || []) {
     const choices = (group.choices || []).filter(choice => choice && choice.id)
     const minimum = Math.max(0, Number(group.minAddons || 0))
@@ -101,6 +59,71 @@ function selectSwiggyCustomizations(item: MenuItem): { variants?: any[]; variant
   if (chosenAddons.length) selected.addons = chosenAddons
   return selected
 }
+
+// Memoized Menu Item Card Component
+interface MenuItemCardProps {
+  item: MenuItem
+  idx: number
+  formatPrice: (price: number) => string
+  quantityInCart: number
+  onAddToCart: (item: MenuItem) => void
+}
+
+const MenuItemCard = memo(function MenuItemCard({
+  item,
+  idx,
+  formatPrice,
+  quantityInCart,
+  onAddToCart,
+}: MenuItemCardProps) {
+  const itemName = item.name || item.item_name || 'Item';
+  const itemPrice = item.price || item.item_price || 0;
+  const itemDesc = item.description || item.item_description || '';
+  const itemImage = item.image_url || item.imageUrl || item.image;
+  const itemId = item.menu_item_id || item.item_id || item.id || `item-${idx}`;
+
+  return (
+    <Card key={`${itemId}-${idx}`}>
+      <CardContent className="p-4">
+        <div className="flex gap-4">
+          {itemImage && (
+            <img
+              src={itemImage}
+              alt={itemName}
+              className="w-24 h-24 object-cover rounded-lg"
+              onError={(e) => { e.currentTarget.style.display = 'none' }}
+              loading="lazy"
+            />
+          )}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-start justify-between">
+              <div className="min-w-0">
+                <h3 className="font-semibold truncate">{itemName}</h3>
+                {itemDesc && (
+                  <p className="text-sm text-muted-foreground mt-1 truncate">{itemDesc}</p>
+                )}
+              </div>
+              {item.is_veg !== undefined && (
+                <span className={`text-xs px-2 py-1 rounded flex-shrink-0 ${item.is_veg ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                  {item.is_veg ? '🌱 Veg' : '🍖 Non-veg'}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center justify-between mt-3">
+              <span className="font-bold text-lg">
+                {itemPrice > 0 ? formatPrice(itemPrice) : 'Price on request'}
+              </span>
+              <Button size="sm" onClick={() => onAddToCart(item)}>
+                <Plus className="h-4 w-4 mr-1" />
+                {quantityInCart > 0 ? `Add (${quantityInCart})` : 'Add'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+})
 
 export default function FoodDelivery() {
   const [addresses, setAddresses] = useState<Address[]>([])
@@ -172,9 +195,6 @@ export default function FoodDelivery() {
         ...(entry.item.selectedCartAddons ? { addons: entry.item.selectedCartAddons } : {}),
       }
     })
-    // #region agent log
-    fetch('http://127.0.0.1:7268/ingest/7217c377-b554-47f6-b4c0-f0d452589dcd',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'dad6f0'},body:JSON.stringify({sessionId:'dad6f0',hypothesisId:'H2',location:'FoodDelivery.tsx:syncCartSnapshot',message:'cart payload to /food/cart',data:{restaurantId,itemCount:items.length,items:items.map(i=>({menu_item_id:i.menu_item_id,quantity:i.quantity,variantKeys:i.variants?Object.keys(i.variants[0]||{}):[],variantsV2Keys:i.variantsV2?Object.keys(i.variantsV2[0]||{}):[],addonKeys:i.addons?Object.keys(i.addons[0]||{}):[],variantsV2Sample:i.variantsV2?.[0]||null}))},timestamp:Date.now(),runId:'pre-fix'})}).catch(()=>{});
-    // #endregion
 
     beginCartOperation()
     try {
@@ -197,11 +217,14 @@ export default function FoodDelivery() {
           for (const [itemKey, entry] of Object.entries(nextCart)) {
             const itemName = entry.item.name || entry.item.item_name || itemKey
             const response = await searchMenu(selectedAddress.id, itemName, selectedRestaurant.id)
-            let payload = response
-            for (let depth = 0; depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload.items); depth += 1) {
-              payload = payload.data || payload.result
+            let payload: MenuItem[] | SearchMenuResponse | undefined = response
+            let depth = 0
+            while (depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload) && 'items' in payload && Array.isArray(payload.items)) {
+              const maybeData = payload as SearchMenuResponse
+              payload = maybeData.data || maybeData.result
+              depth++
             }
-            const results = Array.isArray(payload?.items) ? payload.items : []
+            const results = Array.isArray(payload) ? payload : (payload && 'items' in payload && Array.isArray(payload.items) ? payload.items : [])
             const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
             const match = results.find((candidate: MenuItem) => normalize(candidate.name || candidate.item_name || '') === normalize(itemName))
             const matchedItemId = match?.menu_item_id || match?.menuItemId || match?.item_id || match?.id
@@ -242,18 +265,18 @@ export default function FoodDelivery() {
     let orderableItem = item
     beginCartOperation()
     try {
-      // #region agent log
-      fetch('http://127.0.0.1:7268/ingest/7217c377-b554-47f6-b4c0-f0d452589dcd',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'dad6f0'},body:JSON.stringify({sessionId:'dad6f0',hypothesisId:'H1',location:'FoodDelivery.tsx:addToCart',message:'compact menu item before resolve',data:{restaurantId:selectedRestaurant.id,name:itemName,id:item.id,menu_item_id:item.menu_item_id,item_id:item.item_id,hasVariants:item.hasVariants,hasAddons:item.hasAddons,variationsLen:item.variations?.length||0,variantsV2Len:item.variantsV2?.length||0,addonsLen:item.addons?.length||0,willSearch:!item.menu_item_id||item.hasVariants||item.hasAddons||!!item.variations?.length||!!item.variantsV2?.length||!!item.addons?.length},timestamp:Date.now(),runId:'pre-fix'})}).catch(()=>{});
-      // #endregion
       // The compact restaurant menu's `id` is not the orderable menu_item_id.
       // Resolve the full item through search_menu before sending it to the cart.
       if (!item.menu_item_id || item.hasVariants || item.hasAddons || item.variations?.length || item.variantsV2?.length || item.addons?.length) {
         const response = await searchMenu(selectedAddress.id, itemName, selectedRestaurant.id)
-        let payload = response
-        for (let depth = 0; depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload.items); depth += 1) {
-          payload = payload.data || payload.result
+        let payload: MenuItem[] | SearchMenuResponse | undefined = response
+        let depth = 0
+        while (depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload) && 'items' in payload && Array.isArray(payload.items)) {
+          const maybeData = payload as SearchMenuResponse
+          payload = maybeData.data || maybeData.result
+          depth++
         }
-        const results = Array.isArray(payload?.items) ? payload.items : []
+        const results = Array.isArray(payload) ? payload : (payload && 'items' in payload && Array.isArray(payload.items) ? payload.items : [])
         const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
         const match = results.find((candidate: MenuItem) => normalize(candidate.name || candidate.item_name || '') === normalize(itemName))
         // Swiggy returns the orderable item ID under different field names - check all of them
@@ -267,9 +290,6 @@ export default function FoodDelivery() {
         if (originalPrice != null && orderableItem.price == null && orderableItem.item_price == null) {
           orderableItem.price = originalPrice
         }
-        // #region agent log
-        fetch('http://127.0.0.1:7268/ingest/7217c377-b554-47f6-b4c0-f0d452589dcd',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'dad6f0'},body:JSON.stringify({sessionId:'dad6f0',hypothesisId:'H1',location:'FoodDelivery.tsx:addToCart:search_menu',message:'search_menu match ids',data:{resultCount:results.length,match:{id:match.id,menu_item_id:match.menu_item_id,item_id:match.item_id,hasVariants:match.hasVariants,hasAddons:match.hasAddons,variationsLen:match.variations?.length||0,variantsV2Len:match.variantsV2?.length||0,variantV2Sample:match.variantsV2?.[0]?{keys:Object.keys(match.variantsV2[0]),groupId:match.variantsV2[0].groupId,name:match.variantsV2[0].name}:null}},timestamp:Date.now(),runId:'pre-fix'})}).catch(()=>{});
-        // #endregion
       }
       const customizations = selectSwiggyCustomizations(orderableItem)
       if (customizations === null) {
@@ -367,7 +387,7 @@ export default function FoodDelivery() {
   }
 
   useEffect(() => {
-    loadAddresses()
+    void loadAddresses()
   }, [])
 
   const loadAddresses = async () => {
@@ -398,11 +418,11 @@ export default function FoodDelivery() {
     try {
       setSearching(true)
       setError(null)
-      const data = await searchRestaurants(selectedAddress.id, searchQuery)
+      const data: Restaurant[] | SearchRestaurantsResponse = await searchRestaurants(selectedAddress.id, searchQuery)
       console.log('Search results:', data)
 
       // Parse the response - it might be in different formats
-      let restaurantsList = []
+      let restaurantsList: Restaurant[] = []
       if (Array.isArray(data)) {
         restaurantsList = data
       } else if (data.restaurants) {
@@ -454,7 +474,7 @@ export default function FoodDelivery() {
       
       // Parse menu items - handles multiple possible structures
       let items: MenuItem[] = []
-      let categoriesForMore: any[] = []
+      let categoriesForMore: Array<{ title?: string; name?: string; categoryName?: string; items?: MenuItem[]; itemCards?: MenuItem[]; dishes?: MenuItem[]; subcategories?: Array<{ title?: string; name?: string; categoryName?: string; items?: MenuItem[]; itemCards?: MenuItem[]; dishes?: MenuItem[]; hasMoreItems?: boolean; totalItems?: number }>; hasMoreItems?: boolean; totalItems?: number }> = []
       
       if (Array.isArray(menu)) {
         console.log('Menu is array with', menu.length, 'items')
@@ -490,32 +510,50 @@ export default function FoodDelivery() {
         else if (menu.cards && Array.isArray(menu.cards)) {
           console.log('Found cards array:', menu.cards.length)
           // Extract items from cards
-          items = menu.cards.flatMap((card: any) => {
+          interface SwiggyCard {
+            groupedCard?: {
+              cardGroupMap?: {
+                REGULAR?: {
+                  cards?: Array<{
+                    card?: {
+                      card?: {
+                        itemCards?: Array<{
+                          card?: { info?: MenuItem }
+                        }>
+                      }
+                    }
+                  }>
+                }
+              }
+            }
+          }
+          const cards = menu.cards as SwiggyCard[]
+          items = cards.flatMap((card: SwiggyCard) => {
             if (card.groupedCard?.cardGroupMap?.REGULAR?.cards) {
-              return card.groupedCard.cardGroupMap.REGULAR.cards.flatMap((c: any) =>
-                c.card?.card?.itemCards?.map((ic: any) => ic.card?.info) || []
+              return card.groupedCard.cardGroupMap.REGULAR.cards.flatMap((c) =>
+                c.card?.card?.itemCards?.map((ic) => ic.card?.info).filter((info): info is MenuItem => Boolean(info)) || []
               )
             }
             return []
-          }).filter(Boolean)
+          })
         }
       }
 
       if (categoriesForMore.length) {
-        const sections = categoriesForMore.flatMap((category: any) => [
+        const sections = categoriesForMore.flatMap((category) => [
           category,
           ...(Array.isArray(category.subcategories) ? category.subcategories : []),
         ])
-        items = sections.flatMap((section: any) => {
+        items = sections.flatMap((section) => {
           const sectionItems = section.items || section.itemCards || section.dishes || []
           const title = section.title || section.name || section.categoryName || 'Menu'
           console.log(`Category "${title}" has ${sectionItems.length} items`)
           return sectionItems.map((item: MenuItem) => ({ ...item, category: title }))
         })
         setMoreMenuCategories([...new Set(sections
-          .filter((section: any) => section.hasMoreItems || Number(section.totalItems) > (section.items || []).length)
-          .map((section: any) => section.title || section.name || section.categoryName)
-          .filter(Boolean))])
+          .filter((section) => section.hasMoreItems || Number(section.totalItems) > (section.items || []).length)
+          .map((section) => section.title || section.name || section.categoryName)
+          .filter((name): name is string => Boolean(name)))])
       } else {
         setMoreMenuCategories([])
       }
@@ -555,11 +593,17 @@ export default function FoodDelivery() {
       let pages = 0
       while (hasMore && pages < 50) {
         const response = await searchMenu(selectedAddress.id, categoryName, selectedRestaurant.id, offset)
-        const payload = response?.data && typeof response.data === 'object' ? response.data : response
-        const pageItems = Array.isArray(payload?.items) ? payload.items : []
+        let payload: MenuItem[] | SearchMenuResponse | undefined = response
+        let depth = 0
+        while (depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload) && 'items' in payload && Array.isArray(payload.items)) {
+          const maybeData = payload as SearchMenuResponse
+          payload = maybeData.data || maybeData.result
+          depth++
+        }
+        const pageItems = Array.isArray(payload) ? payload : (payload && 'items' in payload && Array.isArray(payload.items) ? payload.items : [])
         loaded.push(...pageItems.map((item: MenuItem) => ({ ...item, category: categoryName })))
-        hasMore = Boolean(payload?.hasMore)
-        const nextOffset = Number(payload?.nextOffset)
+        hasMore = payload && !Array.isArray(payload) ? Boolean(payload.hasMore) : false
+        const nextOffset = payload && !Array.isArray(payload) ? Number(payload.nextOffset) : NaN
         if (!hasMore || pageItems.length === 0 || !Number.isFinite(nextOffset) || nextOffset <= offset) break
         offset = nextOffset
         pages += 1
@@ -623,7 +667,7 @@ export default function FoodDelivery() {
             <CardDescription>{error}</CardDescription>
           </CardHeader>
           <CardContent>
-            <Button onClick={loadAddresses}>Try Again</Button>
+            <Button onClick={() => void loadAddresses()}>Try Again</Button>
           </CardContent>
         </Card>
       </div>
@@ -643,38 +687,12 @@ export default function FoodDelivery() {
       </div>
 
       {/* Address Selection */}
-      {addresses.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg flex items-center gap-2">
-              <MapPin className="h-5 w-5" />
-              Delivery Address
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              {addresses.map((addr, idx) => (
-                <div
-                  key={addr.id || idx}
-                  onClick={() => setSelectedAddress(addr)}
-                  className={`p-3 border rounded-lg cursor-pointer transition-colors ${
-                    selectedAddress?.id === addr.id
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border hover:border-primary/50'
-                  }`}
-                >
-                  <p className="font-medium">{addr.addressLine || 'Address not available'}</p>
-                  {addr.addressTag && (
-                    <span className="inline-block mt-1 text-xs bg-secondary px-2 py-1 rounded">
-                      {addr.addressTag}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      <AddressSelector
+        addresses={addresses}
+        selectedAddress={selectedAddress}
+        onSelect={setSelectedAddress}
+        placeholder="Select delivery address to browse restaurants"
+      />
 
       {/* Search */}
       {selectedAddress && (
@@ -693,11 +711,11 @@ export default function FoodDelivery() {
                   placeholder="Search for restaurants, cuisines, or dishes..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+                  onKeyPress={(e) => { if (e.key === 'Enter') void handleSearch() }}
                   className="pl-10"
                 />
               </div>
-              <Button onClick={handleSearch} disabled={searching || !searchQuery.trim()}>
+              <Button onClick={() => void handleSearch()} disabled={searching || !searchQuery.trim()}>
                 {searching ? 'Searching...' : 'Search'}
               </Button>
             </div>
@@ -744,64 +762,31 @@ export default function FoodDelivery() {
           ) : menuItems.length > 0 ? (
             <div>
               <h2 className="text-xl font-semibold mb-4">Menu ({menuItems.length} items)</h2>
-              <div className="grid gap-4">
-                {menuItems.map((item, idx) => {
-                  const itemName = item.name || item.item_name || 'Item';
-                  const itemPrice = item.price || item.item_price || 0;
-                  const itemDesc = item.description || item.item_description || '';
-                  const itemImage = item.image_url || item.imageUrl || item.image;
-                  const itemId = item.menu_item_id || item.item_id || item.id || `item-${idx}`;
-                  // Use combination of ID and index to ensure uniqueness
-                  const uniqueKey = `${itemId}-${idx}`;
+              <VirtualizedList
+                items={menuItems}
+                itemHeight={160}
+                containerHeight={600}
+                overscan={3}
+                itemKey={(item, idx) => item.menu_item_id || item.item_id || item.id || `item-${idx}`}
+                renderItem={(item, idx) => {
                   const normalizedName = (item.name || item.item_name || '').toLowerCase().replace(/[^a-z0-9]/g, '')
                   const quantityInCart = Object.values(cart).find(({ item: cartItem }) =>
                     (item.menu_item_id && cartItem.menu_item_id === item.menu_item_id) ||
                     (item.id && (cartItem.id === item.id || cartItem.menu_item_id === item.id)) ||
                     normalizedName === (cartItem.name || cartItem.item_name || '').toLowerCase().replace(/[^a-z0-9]/g, '')
                   )?.quantity || 0;
-                  
+
                   return (
-                    <Card key={uniqueKey}>
-                      <CardContent className="p-4">
-                        <div className="flex gap-4">
-                          {itemImage && (
-                            <img
-                              src={itemImage}
-                              alt={itemName}
-                              className="w-24 h-24 object-cover rounded-lg"
-                              onError={(e) => e.currentTarget.style.display = 'none'}
-                            />
-                          )}
-                          <div className="flex-1">
-                            <div className="flex items-start justify-between">
-                              <div>
-                                <h3 className="font-semibold">{itemName}</h3>
-                                {itemDesc && (
-                                  <p className="text-sm text-muted-foreground mt-1">{itemDesc}</p>
-                                )}
-                              </div>
-                              {item.is_veg !== undefined && (
-                                <span className={`text-xs px-2 py-1 rounded ${item.is_veg ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                                  {item.is_veg ? '🌱 Veg' : '🍖 Non-veg'}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center justify-between mt-3">
-                              <span className="font-bold text-lg">
-                                {itemPrice > 0 ? formatPrice(itemPrice) : 'Price on request'}
-                              </span>
-                              <Button size="sm" onClick={() => addToCart(item)}>
-                                <Plus className="h-4 w-4 mr-1" />
-                                {quantityInCart > 0 ? `Add (${quantityInCart})` : 'Add'}
-                              </Button>
-                            </div>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
+                    <MenuItemCard
+                      item={item}
+                      idx={idx}
+                      formatPrice={formatPrice}
+                      quantityInCart={quantityInCart}
+                      onAddToCart={(item) => void addToCart(item)}
+                    />
                   )
-                })}
-              </div>
+                }}
+              />
               {moreMenuCategories.length > 0 && (
                 <Card className="mt-4">
                   <CardContent className="p-4 space-y-3">
@@ -813,7 +798,7 @@ export default function FoodDelivery() {
                         <Button
                           key={category}
                           variant="outline"
-                          onClick={() => loadRemainingCategoryItems(category)}
+                          onClick={() => void loadRemainingCategoryItems(category)}
                           disabled={loadingMoreCategory !== null}
                         >
                           {loadingMoreCategory === category ? `Loading ${category}…` : `More ${category}`}
@@ -832,7 +817,7 @@ export default function FoodDelivery() {
                     <p className="text-destructive">{error}</p>
                     <Button
                       variant="outline"
-                      onClick={() => handleRestaurantClick(selectedRestaurant)}
+                      onClick={() => void handleRestaurantClick(selectedRestaurant)}
                       disabled={loadingMenu}
                     >
                       Retry loading menu
@@ -857,7 +842,7 @@ export default function FoodDelivery() {
                 <Card 
                   key={restaurant.id} 
                   className="hover:shadow-md transition-shadow cursor-pointer"
-                  onClick={() => handleRestaurantClick(restaurant)}
+                  onClick={() => void handleRestaurantClick(restaurant)}
                 >
                   <CardContent className="p-4">
                     <div className="flex gap-4">
@@ -972,7 +957,7 @@ export default function FoodDelivery() {
               {cartSyncError && (
                 <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
                   <p>Swiggy could not confirm the cart update: {cartSyncError}</p>
-                  <Button className="mt-2" size="sm" variant="outline" onClick={retryCartSync} disabled={cartSyncing}>
+                  <Button className="mt-2" size="sm" variant="outline" onClick={() => void retryCartSync()} disabled={cartSyncing}>
                     {cartSyncing ? 'Syncing…' : 'Retry sync'}
                   </Button>
                 </div>
@@ -1030,7 +1015,7 @@ export default function FoodDelivery() {
                 <Button
                   className="w-full"
                   size="lg"
-                  onClick={handleCheckout}
+                  onClick={() => void handleCheckout()}
                   disabled={checkoutLoading || cartSyncing}
                 >
                   {cartSyncing ? 'Syncing cart to Swiggy…' : checkoutLoading ? 'Loading bill…' : 'Proceed to Checkout →'}
