@@ -46,6 +46,76 @@ export default function Instamart() {
   const [cart, setCart] = useState<CartItem[]>([])
   const [cartTotal, setCartTotal] = useState(0)
 
+  // Load cart when address is selected
+  const loadCart = async (): Promise<void> => {
+    if (!selectedAddress) return
+
+    try {
+      setCartLoading(true)
+      const data = await getInstamartCart(selectedAddress.id)
+      console.log('Cart response:', data)
+      console.log('Cart items:', data.items)
+
+      if (data.success === false) {
+        throw new Error(data.error?.message || 'Swiggy could not load the Instamart cart')
+      }
+
+      // Parse cart items from backend response
+      const items: CartItem[] = []
+      if (data.items && Array.isArray(data.items)) {
+        for (const item of data.items) {
+          console.log('Processing cart item:', item)
+
+          // Extract product info from item
+          const product: InstamartProduct = item.product || item as unknown as InstamartProduct
+          console.log('Product data:', product)
+
+          // Extract price - try multiple structures
+          let price = 0
+          if (product.variations && Array.isArray(product.variations) && product.variations.length > 0) {
+            const variation = product.variations[0]
+            console.log('First variation:', variation)
+            const variationPrice = variation.price
+            // variationPrice can be number | { mrp?: number; offer_price?: number }
+            const priceFromVariation = typeof variationPrice === 'object' && variationPrice !== null
+              ? (variationPrice.mrp ?? variationPrice.offer_price ?? 0)
+              : (typeof variationPrice === 'number' ? variationPrice : 0)
+            price = (priceFromVariation ?? variation.mrp ?? (typeof variation.price === 'number' ? variation.price : 0) ?? 0)
+          }
+          if (!price) {
+            price = product.price ?? product.product_price ?? product.mrp ?? 0
+          }
+
+          // Extract name
+          const name = product.displayName || product.name || product.product_name || product.title || 'Product'
+
+          console.log('Extracted price:', price, 'name:', name)
+
+          items.push({
+            spinId: item.spinId,
+            quantity: item.quantity,
+            product,
+            name,
+            brand: product.brand || '',
+            price,
+            quantity_str: product.variations?.[0]?.quantity || product.variations?.[0]?.size || product.quantity || product.pack_size || product.size || '',
+            image_url: product.image_url || product.imageUrl || product.image,
+          })
+        }
+      }
+
+      console.log('Final cart items:', items)
+      setCart(items)
+      setCartTotal(data.total || items.reduce((sum, item) => sum + (item.price || 0) * item.quantity, 0))
+    } catch (err) {
+      console.error('Load cart error:', err)
+      setError(err instanceof Error ? err.message : 'Failed to load Instamart cart')
+      // Keep the last known cart state; a failed refresh is not an empty cart.
+    } finally {
+      setCartLoading(false)
+    }
+  }
+
   // Load addresses on mount
   useEffect(() => {
     void loadAddresses()
@@ -77,70 +147,6 @@ export default function Instamart() {
       setError(err instanceof Error ? err.message : 'Failed to load addresses')
     } finally {
       setLoading(false)
-    }
-  }
-
-  const loadCart = async (): Promise<void> => {
-    if (!selectedAddress) return
-
-    try {
-      setCartLoading(true)
-      const data = await getInstamartCart(selectedAddress.id)
-      console.log('Cart response:', data)
-      console.log('Cart items:', data.items)
-
-      if (data.success === false) {
-        throw new Error(data.error?.message || 'Swiggy could not load the Instamart cart')
-      }
-
-      // Parse cart items from backend response
-      const items: CartItem[] = []
-      if (data.items && Array.isArray(data.items)) {
-        for (const item of data.items) {
-          console.log('Processing cart item:', item)
-
-          // Extract product info from item
-          const product: InstamartProduct = item.product || item as unknown as InstamartProduct
-          console.log('Product data:', product)
-
-          // Extract price - try multiple structures
-          let price = 0
-          if (product.variations && Array.isArray(product.variations) && product.variations.length > 0) {
-            const variation = product.variations[0]
-            console.log('First variation:', variation)
-            price = variation.price?.mrp || variation.price?.offer_price || variation.mrp || variation.price || 0
-          }
-          if (!price) {
-            price = product.price || product.product_price || product.mrp || 0
-          }
-
-          // Extract name
-          const name = product.displayName || product.name || product.product_name || product.title || 'Product'
-
-          console.log('Extracted price:', price, 'name:', name)
-
-          items.push({
-            spinId: item.spinId,
-            quantity: item.quantity,
-            product,
-            name,
-            brand: product.brand || '',
-            price,
-            quantity_str: product.variations?.[0]?.quantity || product.variations?.[0]?.size || product.quantity || product.pack_size || product.size || '',
-            image_url: product.image_url || product.imageUrl || product.image,
-          })
-        }
-      }
-
-      console.log('Final cart items:', items)
-      setCart(items)
-      setCartTotal(data.total || items.reduce((sum, item) => sum + (item.price || 0) * item.quantity, 0))
-    } catch (err) {
-      console.error('Load cart error:', err)
-      setError(err instanceof Error ? err.message : 'Failed to load Instamart cart')
-      // Keep the last known cart state; a failed refresh is not an empty cart.
-    } finally {
-      setCartLoading(false)
     }
   }
 
@@ -288,9 +294,14 @@ export default function Instamart() {
   const getProductPrice = (product: Product): number => {
     if (product.variations && Array.isArray(product.variations) && product.variations.length > 0) {
       const firstVariation = product.variations[0];
-      return firstVariation.price?.mrp || firstVariation.price?.offer_price || firstVariation.mrp || firstVariation.price || 0;
+      const variationPrice = firstVariation.price;
+      // variationPrice can be number | { mrp?: number; offer_price?: number }
+      const priceFromVariation = typeof variationPrice === 'object' && variationPrice !== null
+        ? (variationPrice.mrp ?? variationPrice.offer_price ?? 0)
+        : (typeof variationPrice === 'number' ? variationPrice : 0)
+      return (priceFromVariation ?? firstVariation.mrp ?? (typeof firstVariation.price === 'number' ? firstVariation.price : 0) ?? 0);
     }
-    return product.price || product.product_price || product.mrp || 0;
+    return product.price ?? product.product_price ?? product.mrp ?? 0;
   }
 
   const getProductQty = (product: Product): string => {

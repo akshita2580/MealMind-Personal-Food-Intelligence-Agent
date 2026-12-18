@@ -217,12 +217,14 @@ export default function FoodDelivery() {
           for (const [itemKey, entry] of Object.entries(nextCart)) {
             const itemName = entry.item.name || entry.item.item_name || itemKey
             const response = await searchMenu(selectedAddress.id, itemName, selectedRestaurant.id)
-            let payload: MenuItem[] | SearchMenuResponse = response
-            for (let depth = 0; depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload.items); depth += 1) {
+            let payload: MenuItem[] | SearchMenuResponse | undefined = response
+            let depth = 0
+            while (depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload) && 'items' in payload && Array.isArray(payload.items)) {
               const maybeData = payload as SearchMenuResponse
               payload = maybeData.data || maybeData.result
+              depth++
             }
-            const results = Array.isArray(payload) ? payload : (Array.isArray(payload.items) ? payload.items : [])
+            const results = Array.isArray(payload) ? payload : (payload && 'items' in payload && Array.isArray(payload.items) ? payload.items : [])
             const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
             const match = results.find((candidate: MenuItem) => normalize(candidate.name || candidate.item_name || '') === normalize(itemName))
             const matchedItemId = match?.menu_item_id || match?.menuItemId || match?.item_id || match?.id
@@ -267,12 +269,14 @@ export default function FoodDelivery() {
       // Resolve the full item through search_menu before sending it to the cart.
       if (!item.menu_item_id || item.hasVariants || item.hasAddons || item.variations?.length || item.variantsV2?.length || item.addons?.length) {
         const response = await searchMenu(selectedAddress.id, itemName, selectedRestaurant.id)
-        let payload: MenuItem[] | SearchMenuResponse = response
-        for (let depth = 0; depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload.items); depth += 1) {
+        let payload: MenuItem[] | SearchMenuResponse | undefined = response
+        let depth = 0
+        while (depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload) && 'items' in payload && Array.isArray(payload.items)) {
           const maybeData = payload as SearchMenuResponse
           payload = maybeData.data || maybeData.result
+          depth++
         }
-        const results = Array.isArray(payload) ? payload : (Array.isArray(payload.items) ? payload.items : [])
+        const results = Array.isArray(payload) ? payload : (payload && 'items' in payload && Array.isArray(payload.items) ? payload.items : [])
         const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
         const match = results.find((candidate: MenuItem) => normalize(candidate.name || candidate.item_name || '') === normalize(itemName))
         // Swiggy returns the orderable item ID under different field names - check all of them
@@ -523,14 +527,15 @@ export default function FoodDelivery() {
               }
             }
           }
-          items = menu.cards.flatMap((card: SwiggyCard) => {
+          const cards = menu.cards as SwiggyCard[]
+          items = cards.flatMap((card: SwiggyCard) => {
             if (card.groupedCard?.cardGroupMap?.REGULAR?.cards) {
               return card.groupedCard.cardGroupMap.REGULAR.cards.flatMap((c) =>
-                c.card?.card?.itemCards?.map((ic) => ic.card?.info) || []
+                c.card?.card?.itemCards?.map((ic) => ic.card?.info).filter((info): info is MenuItem => Boolean(info)) || []
               )
             }
             return []
-          }).filter(Boolean) as MenuItem[]
+          })
         }
       }
 
@@ -548,7 +553,7 @@ export default function FoodDelivery() {
         setMoreMenuCategories([...new Set(sections
           .filter((section) => section.hasMoreItems || Number(section.totalItems) > (section.items || []).length)
           .map((section) => section.title || section.name || section.categoryName)
-          .filter(Boolean))])
+          .filter((name): name is string => Boolean(name)))])
       } else {
         setMoreMenuCategories([])
       }
@@ -588,15 +593,17 @@ export default function FoodDelivery() {
       let pages = 0
       while (hasMore && pages < 50) {
         const response = await searchMenu(selectedAddress.id, categoryName, selectedRestaurant.id, offset)
-        let payload: MenuItem[] | SearchMenuResponse = response
-        for (let depth = 0; depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload.items); depth += 1) {
+        let payload: MenuItem[] | SearchMenuResponse | undefined = response
+        let depth = 0
+        while (depth < 4 && payload && typeof payload === 'object' && !Array.isArray(payload) && 'items' in payload && Array.isArray(payload.items)) {
           const maybeData = payload as SearchMenuResponse
           payload = maybeData.data || maybeData.result
+          depth++
         }
-        const pageItems = Array.isArray(payload) ? payload : (Array.isArray(payload.items) ? payload.items : [])
+        const pageItems = Array.isArray(payload) ? payload : (payload && 'items' in payload && Array.isArray(payload.items) ? payload.items : [])
         loaded.push(...pageItems.map((item: MenuItem) => ({ ...item, category: categoryName })))
-        hasMore = !Array.isArray(payload) ? Boolean(payload.hasMore) : false
-        const nextOffset = !Array.isArray(payload) ? Number(payload.nextOffset) : NaN
+        hasMore = payload && !Array.isArray(payload) ? Boolean(payload.hasMore) : false
+        const nextOffset = payload && !Array.isArray(payload) ? Number(payload.nextOffset) : NaN
         if (!hasMore || pageItems.length === 0 || !Number.isFinite(nextOffset) || nextOffset <= offset) break
         offset = nextOffset
         pages += 1

@@ -296,15 +296,15 @@ export default function AnalyticsPage() {
     }))
   }, [analytics?.category_breakdown])
 
-  // Tooltip formatters
-  const tooltipFormatter = (value: unknown, name: string) => {
+  // Tooltip formatters - using any to avoid complex Recharts type issues
+  const tooltipFormatter = (value: any, name: any) => {
     if (value === undefined) return [0, name]
-    if (name === 'spending') return [formatCurrency(value as number), 'Spending']
+    if (name === 'spending') return [formatCurrency(Number(value)), 'Spending']
     if (name === 'orders') return [value, 'Orders']
     return [value, name]
   }
 
-  const pieTooltipFormatter = (value: unknown) => [value ?? 0, 'Orders']
+  const pieTooltipFormatter = (value: any) => [value ?? 0, 'Orders']
 
   // Early returns AFTER all hooks
   if (loading) {
