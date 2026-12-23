@@ -1,0 +1,43 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -m pytest --co -q)",
+      "Bash(python -m pytest -v)",
+      "Bash(python -m pytest -v --tb=short)",
+      "Bash(timeout 5 python -m src.main)",
+      "Bash(timeout 3 python -c ' *)",
+      "Bash(pip show *)",
+      "Bash(timeout 10 python -m pytest test/test_sync_flow.py::test_do_sync_more_than_5_orders -v)",
+      "Read(//mnt/c/Users/Akshita/Desktop/**)",
+      "Bash(python -m pytest tests/ -v --tb=short)",
+      "Bash(npm run *)",
+      "Bash(python -m pytest test/ -v --tb=short)",
+      "Bash(python -m pytest test/test_mcp_client.py -q)",
+      "Bash(python -m compileall -q src)",
+      "Bash(python -m pytest test/ -q)",
+      "Bash(npx tsc *)",
+      "Bash(python -m py_compile src/swiggy_instamart_mcp.py src/api_web.py)",
+      "Bash(python *)",
+      "Bash(python -m src.main)",
+      "Bash(curl -s http://localhost:8000/api/health)",
+      "Bash(pkill -f \"python -m src.main\")",
+      "Bash(DATABASE_URL=data/swiggy.db python -m src.main)",
+      "Bash(curl -s http://localhost:8000/api/orders)",
+      "Bash(curl -s http://localhost:8000/mcp)",
+      "Bash(curl -s http://localhost:8000/docs)",
+      "Bash(curl -s http://localhost:8000/openapi.json)",
+      "Bash(curl -s http://localhost:5173)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(gh auth *)",
+      "Bash(.venv/Scripts/activate)",
+      "Bash(pip list *)",
+      "Bash(curl -s http://localhost:8000/health)",
+      "Bash(curl -s http://127.0.0.1:8000/health)",
+      "Bash(curl -s http://localhost:8000/)",
+      "Bash(curl -s http://127.0.0.1:8000/)",
+      "Bash(gh run *)"
+    ]
+  }
+}

@@ -43,6 +43,7 @@ _DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
 
 import re
 
+
 def _parse_currency(val: Any) -> float:
     if val is None:
         return 0.0
@@ -50,41 +51,43 @@ def _parse_currency(val: Any) -> float:
         return float(val)
     val_str = str(val)
     # Remove all non-numeric characters except period and minus
-    cleaned = re.sub(r'[^\d\.-]', '', val_str)
+    cleaned = re.sub(r"[^\d\.-]", "", val_str)
     try:
         return float(cleaned) if cleaned else 0.0
     except ValueError:
         return 0.0
 
+
 def _parse_order_time(order_time_str: str) -> datetime | None:
     if not order_time_str:
         return None
     try:
-        clean_time_str = order_time_str.replace('Z', '+00:00')
+        clean_time_str = order_time_str.replace("Z", "+00:00")
         return datetime.fromisoformat(clean_time_str)
     except ValueError:
         pass
-        
+
     # fallback formats for Swiggy's human-readable dates
     formats = [
-        "%B %d, %I:%M %p",    # e.g. "February 12, 9:08 PM"
-        "%B %d, %-I:%M %p",   # e.g. "October 12, 0:07 AM" (no leading zero)
+        "%B %d, %I:%M %p",  # e.g. "February 12, 9:08 PM"
+        "%B %d, %-I:%M %p",  # e.g. "October 12, 0:07 AM" (no leading zero)
         "%b %d, %I:%M %p",
         "%B %d %Y, %I:%M %p",
     ]
-    
+
     # Windows doesn't support %-I, so we need to manually strip leading zeros
     modified_time_str = order_time_str
     # Replace leading zero in hour (e.g., "0:07 AM" -> "12:07 AM")
     import re
-    modified_time_str = re.sub(r', 0:(\d{2} [AP]M)', r', 12:\1', modified_time_str)
-    
+
+    modified_time_str = re.sub(r", 0:(\d{2} [AP]M)", r", 12:\1", modified_time_str)
+
     for fmt in formats:
         try:
             dt = datetime.strptime(modified_time_str, fmt)
             if dt.year == 1900:
                 now = datetime.now()
-                # If the parsed month is in the future compared to now, 
+                # If the parsed month is in the future compared to now,
                 # it means the order was placed last year
                 if dt.month > now.month:
                     dt = dt.replace(year=now.year - 1)
@@ -93,25 +96,26 @@ def _parse_order_time(order_time_str: str) -> datetime | None:
             return dt
         except ValueError:
             continue
-            
+
     return None
+
 
 def upsert_orders(raw_orders: list[dict[str, Any]], session: Session, *, user_id: int) -> int:
     """
     Persist a batch of raw Swiggy API order dicts into the configured database.
-    
+
     Uses UPSERT semantics (ON CONFLICT DO UPDATE) to handle duplicates.
     Parses and stores cuisines in the normalized order_cuisines table.
-    
+
     Args:
         raw_orders: List of raw order dicts from Swiggy API
         session: Database session
         user_id: Owner user ID for these orders (required for multi-user support)
-    
+
     Returns the count of *newly inserted* orders (duplicates are updated but not counted).
     """
     new_count = 0
-    
+
     for raw in raw_orders:
         if not isinstance(raw, dict):
             continue
@@ -173,7 +177,7 @@ def upsert_orders(raw_orders: list[dict[str, Any]], session: Session, *, user_id
                     break
         if not isinstance(raw_items, list):
             raw_items = []
-        
+
         # Create or update order
         if is_new:
             order = Order(
@@ -201,7 +205,7 @@ def upsert_orders(raw_orders: list[dict[str, Any]], session: Session, *, user_id
             if user_id is not None:
                 # Do not reassign ownership if someone else already owns this order
                 if existing.user_id is not None and existing.user_id != user_id:
-                    continue # Skip modifying this order
+                    continue  # Skip modifying this order
                 existing.user_id = user_id  # Update owner if it was null or already matched
             existing.restaurant_id = restaurant_id
             existing.restaurant_name = restaurant_name
@@ -226,7 +230,7 @@ def upsert_orders(raw_orders: list[dict[str, Any]], session: Session, *, user_id
             old_cuisines = session.exec(stmt).all()
             for old_cuisine in old_cuisines:
                 session.delete(old_cuisine)
-        
+
         # Insert cuisines into normalized table
         for cuisine in cuisines:
             cuisine_name = cuisine.strip()
@@ -258,7 +262,7 @@ def upsert_orders(raw_orders: list[dict[str, Any]], session: Session, *, user_id
             old_items = session.exec(stmt).all()
             for old_item in old_items:
                 session.delete(old_item)
-            
+
             for item_raw in raw_items:
                 if not isinstance(item_raw, dict):
                     continue
@@ -288,6 +292,7 @@ def get_sync_result(session: Session, *, user_id: int) -> SyncResult:
 # Read helpers
 # ---------------------------------------------------------------------------
 
+
 def get_orders(
     session: Session,
     *,
@@ -299,12 +304,12 @@ def get_orders(
 ) -> list[Order]:
     """
     Filtered & sorted order query for a specific user.
-    
+
     Implements user isolation, date filtering, and restaurant name search.
     Returns orders belonging ONLY to the specified user.
     """
     stmt = select(Order)
-    
+
     # USER ISOLATION: Filter by user_id
     if user_id is not None:
         stmt = stmt.where(col(Order.user_id) == user_id)
@@ -329,7 +334,7 @@ def get_orders(
             stmt = stmt.where(col(Order.order_time) <= dt)
         except ValueError:
             pass
-    
+
     # Case-insensitive LIKE for restaurant_name
     if restaurant_name:
         stmt = stmt.where(col(Order.restaurant_name).ilike(f"%{restaurant_name}%"))
@@ -352,10 +357,10 @@ def get_orders_in_range(
 def search_orders(session: Session, query: str, *, user_id: int, limit: int = 20) -> list[Order]:
     """Case-insensitive search across restaurant name, cuisines, locality, AND item names for a specific user."""
     pattern = f"%{query}%"
-    
+
     # Subquery to find orders that have matching items
     item_matches = select(OrderItem.order_id).where(col(OrderItem.name).ilike(pattern))
-    
+
     stmt = (
         select(Order)
         .where(
@@ -367,11 +372,11 @@ def search_orders(session: Session, query: str, *, user_id: int, limit: int = 20
         .order_by(col(Order.order_time).desc())
         .limit(limit)
     )
-    
+
     # USER ISOLATION: Filter by user_id
     if user_id is not None:
         stmt = stmt.where(col(Order.user_id) == user_id)
-    
+
     return list(session.exec(stmt).all())
 
 
@@ -384,19 +389,24 @@ def get_restaurants(
     min_orders: int = 1,
 ) -> list[RestaurantStats]:
     """Aggregate per-restaurant statistics for a specific user."""
-    orders = _all_orders_in_range(session, user_id=user_id, start_date=start_date, end_date=end_date)
+    orders = _all_orders_in_range(
+        session, user_id=user_id, start_date=start_date, end_date=end_date
+    )
     buckets: dict[str, dict[str, Any]] = {}
 
     for o in orders:
         name = o.restaurant_name or "Unknown"
-        b = buckets.setdefault(name, {
-            "total": 0.0,
-            "count": 0,
-            "cuisines": set(),
-            "localities": set(),
-            "first": o.order_time,
-            "last": o.order_time,
-        })
+        b = buckets.setdefault(
+            name,
+            {
+                "total": 0.0,
+                "count": 0,
+                "cuisines": set(),
+                "localities": set(),
+                "first": o.order_time,
+                "last": o.order_time,
+            },
+        )
         b["count"] += 1
         b["total"] += o.order_total
         for c in o.cuisine_list:
@@ -413,16 +423,18 @@ def get_restaurants(
     for name, b in buckets.items():
         if b["count"] < min_orders:
             continue
-        results.append(RestaurantStats(
-            name=name,
-            order_count=b["count"],
-            total_spent=round(b["total"], 2),
-            avg_order_value=round(b["total"] / b["count"], 2) if b["count"] else 0,
-            cuisines=sorted(b["cuisines"]),
-            localities=sorted(b["localities"]),
-            first_order=b["first"].strftime("%Y-%m-%d") if b["first"] else "",
-            last_order=b["last"].strftime("%Y-%m-%d") if b["last"] else "",
-        ))
+        results.append(
+            RestaurantStats(
+                name=name,
+                order_count=b["count"],
+                total_spent=round(b["total"], 2),
+                avg_order_value=round(b["total"] / b["count"], 2) if b["count"] else 0,
+                cuisines=sorted(b["cuisines"]),
+                localities=sorted(b["localities"]),
+                first_order=b["first"].strftime("%Y-%m-%d") if b["first"] else "",
+                last_order=b["last"].strftime("%Y-%m-%d") if b["last"] else "",
+            )
+        )
 
     results.sort(key=lambda r: r.order_count, reverse=True)
     return results
@@ -432,6 +444,7 @@ def get_restaurants(
 # Analytics
 # ---------------------------------------------------------------------------
 
+
 def build_analytics(
     session: Session,
     *,
@@ -440,7 +453,9 @@ def build_analytics(
     end_date: str | None = None,
     analysis_type: str = "summary",
 ) -> AnalyticsResult:
-    orders = _all_orders_in_range(session, user_id=user_id, start_date=start_date, end_date=end_date)
+    orders = _all_orders_in_range(
+        session, user_id=user_id, start_date=start_date, end_date=end_date
+    )
 
     if not orders:
         return AnalyticsResult(summary=AnalyticsSummary())
@@ -465,7 +480,9 @@ def build_analytics(
         result.peak_hours = _peak_hours(orders)
         result.day_distribution = _day_distribution(orders)
     elif analysis_type == "restaurants":
-        result.top_restaurants = get_restaurants(session, user_id=user_id, start_date=start_date, end_date=end_date)[:10]
+        result.top_restaurants = get_restaurants(
+            session, user_id=user_id, start_date=start_date, end_date=end_date
+        )[:10]
     elif analysis_type == "cuisines":
         result.top_cuisines = _cuisine_breakdown(orders)
 
@@ -476,6 +493,7 @@ def build_analytics(
 # Private analytics helpers
 # ---------------------------------------------------------------------------
 
+
 def _monthly_trends(orders: list[Order]) -> list[MonthlyTrend]:
     buckets: dict[str, dict[str, float | int]] = defaultdict(lambda: {"orders": 0, "spent": 0.0})
     for o in orders:
@@ -483,15 +501,18 @@ def _monthly_trends(orders: list[Order]) -> list[MonthlyTrend]:
             key = o.order_time.strftime("%Y-%m")
             buckets[key]["orders"] += 1
             buckets[key]["spent"] += o.order_total
-    return sorted([
-        MonthlyTrend(
-            month=k,
-            orders=int(v["orders"]),
-            total_spent=round(v["spent"], 2),
-            avg_order=round(v["spent"] / v["orders"], 2) if v["orders"] else 0,
-        )
-        for k, v in buckets.items()
-    ], key=lambda m: m.month)
+    return sorted(
+        [
+            MonthlyTrend(
+                month=k,
+                orders=int(v["orders"]),
+                total_spent=round(v["spent"], 2),
+                avg_order=round(v["spent"] / v["orders"], 2) if v["orders"] else 0,
+            )
+            for k, v in buckets.items()
+        ],
+        key=lambda m: m.month,
+    )
 
 
 def _peak_hours(orders: list[Order]) -> list[PeakHour]:
@@ -499,10 +520,7 @@ def _peak_hours(orders: list[Order]) -> list[PeakHour]:
     for o in orders:
         if o.order_time:
             counter[o.order_time.hour] += 1
-    return [
-        PeakHour(hour=f"{h:02d}:00", orders=c)
-        for h, c in counter.most_common(5)
-    ]
+    return [PeakHour(hour=f"{h:02d}:00", orders=c) for h, c in counter.most_common(5)]
 
 
 def _day_distribution(orders: list[Order]) -> list[DayDistribution]:
@@ -510,10 +528,7 @@ def _day_distribution(orders: list[Order]) -> list[DayDistribution]:
     for o in orders:
         if o.order_time:
             counter[_DAY_NAMES[o.order_time.weekday()]] += 1
-    return [
-        DayDistribution(day=d, orders=c)
-        for d, c in counter.most_common()
-    ]
+    return [DayDistribution(day=d, orders=c) for d, c in counter.most_common()]
 
 
 def _cuisine_breakdown(orders: list[Order]) -> list[CuisineStats]:
@@ -523,21 +538,26 @@ def _cuisine_breakdown(orders: list[Order]) -> list[CuisineStats]:
             stats[cuisine]["orders"] += 1
             stats[cuisine]["spent"] += o.order_total
     total = len(orders) or 1
-    return sorted([
-        CuisineStats(
-            cuisine=k,
-            orders=int(v["orders"]),
-            total_spent=round(v["spent"], 2),
-            avg_order=round(v["spent"] / v["orders"], 2) if v["orders"] else 0,
-            percentage=round(v["orders"] / total * 100, 1),
-        )
-        for k, v in stats.items()
-    ], key=lambda c: c.orders, reverse=True)
+    return sorted(
+        [
+            CuisineStats(
+                cuisine=k,
+                orders=int(v["orders"]),
+                total_spent=round(v["spent"], 2),
+                avg_order=round(v["spent"] / v["orders"], 2) if v["orders"] else 0,
+                percentage=round(v["orders"] / total * 100, 1),
+            )
+            for k, v in stats.items()
+        ],
+        key=lambda c: c.orders,
+        reverse=True,
+    )
 
 
 # ---------------------------------------------------------------------------
 # Internal query helpers
 # ---------------------------------------------------------------------------
+
 
 def _all_orders_in_range(
     session: Session,
@@ -581,7 +601,7 @@ def _date_coverage(session: Session, *, user_id: int) -> tuple[str | None, str |
     if user_id is not None:
         stmt = stmt.where(col(Order.user_id) == user_id)
     min_time, max_time = session.exec(stmt).first() or (None, None)
-    
+
     first = min_time.strftime("%Y-%m-%d") if min_time else None
     last = max_time.strftime("%Y-%m-%d") if max_time else None
     return first, last
@@ -591,11 +611,12 @@ def _date_coverage(session: Session, *, user_id: int) -> tuple[str | None, str |
 # Convenience: Order → OrderOut
 # ---------------------------------------------------------------------------
 
+
 def to_order_out(order: Order, session: Session) -> OrderOut:
     # Query items directly since relationships are removed for SQLAlchemy 2.0 compatibility
     stmt = select(OrderItem).where(OrderItem.order_id == order.order_id)
     order_items = session.exec(stmt).all()
-    
+
     items = [
         ItemOut(
             item_id=item.item_id,
@@ -603,7 +624,8 @@ def to_order_out(order: Order, session: Session) -> OrderOut:
             quantity=item.quantity,
             price=item.price,
             is_veg=item.is_veg,
-        ) for item in order_items
+        )
+        for item in order_items
     ]
     return OrderOut(
         order_id=order.order_id,

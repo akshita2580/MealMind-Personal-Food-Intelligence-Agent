@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import { getAddresses, searchProducts, getInstamartCart, updateInstamartCart, clearInstamartCart, type InstamartProduct } from '@/services/api'
+import { formatCurrency } from '@/lib/utils'
 import { AddressSelector } from '@/components/ui/address-selector'
 import { VirtualizedGrid } from '@/components/ui/VirtualizedGrid'
 
@@ -70,11 +71,10 @@ export default function Instamart() {
           const product: InstamartProduct = item.product || item as unknown as InstamartProduct
           console.log('Product data:', product)
 
-          // Extract price - try multiple structures
+          // Extract price - try multiple structures on the product
           let price = 0
           if (product.variations && Array.isArray(product.variations) && product.variations.length > 0) {
             const variation = product.variations[0]
-            console.log('First variation:', variation)
             const variationPrice = variation.price
             // variationPrice can be number | { mrp?: number; offer_price?: number }
             const priceFromVariation = typeof variationPrice === 'object' && variationPrice !== null
@@ -87,7 +87,12 @@ export default function Instamart() {
           }
 
           // Extract name
-          const name = product.displayName || product.name || product.product_name || product.title || 'Product'
+          const name =
+            product.displayName ??
+            product.name ??
+            product.product_name ??
+            product.title ??
+            'Product'
 
           console.log('Extracted price:', price, 'name:', name)
 
@@ -283,13 +288,6 @@ export default function Instamart() {
     }
   }
 
-  const formatPrice = (price: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0
-    }).format(price)
-  }
 
   const getProductPrice = (product: Product): number => {
     if (product.variations && Array.isArray(product.variations) && product.variations.length > 0) {
@@ -324,7 +322,6 @@ export default function Instamart() {
   interface ProductCardProps {
     product: Product
     idx: number
-    formatPrice: (price: number) => string
     getProductPrice: (product: Product) => number
     getProductQty: (product: Product) => string
     getProductImage: (product: Product) => string | undefined
@@ -339,7 +336,6 @@ export default function Instamart() {
   const ProductCard = memo(function ProductCard({
     product,
     idx,
-    formatPrice,
     getProductPrice,
     getProductQty,
     getProductImage,
@@ -378,7 +374,7 @@ export default function Instamart() {
           )}
           <div className="flex items-center justify-between">
             <span className="font-bold text-primary">
-              {productPrice > 0 ? formatPrice(productPrice) : 'Price unavailable'}
+              {productPrice > 0 ? formatCurrency(productPrice) : 'Price unavailable'}
             </span>
             {inCartQuantity > 0 ? (
               <div className="flex items-center gap-2">
@@ -515,7 +511,6 @@ export default function Instamart() {
                 <ProductCard
                   product={product}
                   idx={idx}
-                  formatPrice={formatPrice}
                   getProductPrice={getProductPrice}
                   getProductQty={getProductQty}
                   getProductImage={getProductImage}
@@ -604,7 +599,7 @@ export default function Instamart() {
                         {item.brand && <p className="text-xs text-muted-foreground">{item.brand}</p>}
                         {item.quantity_str && <p className="text-xs text-muted-foreground">{item.quantity_str}</p>}
                         <p className="font-semibold text-primary mt-1">
-                          {item.price && item.price > 0 ? formatPrice(item.price) : 'Price unavailable'}
+                          {item.price && item.price > 0 ? formatCurrency(item.price) : 'Price unavailable'}
                         </p>
                         <div className="flex items-center gap-2 mt-2">
                           <Button
@@ -648,7 +643,7 @@ export default function Instamart() {
             <div className="p-4 border-t bg-background/95 backdrop-blur-sm">
               <div className="flex justify-between text-lg font-semibold mb-4">
                 <span>Total</span>
-                <span>{formatPrice(cartTotal)}</span>
+                <span>{formatCurrency(cartTotal)}</span>
               </div>
               <Button
                 className="w-full"
@@ -675,7 +670,7 @@ export default function Instamart() {
           >
             <ShoppingCart className="h-5 w-5" />
             <span className="font-semibold text-sm">
-              Cart: {cartItemCount} item{cartItemCount > 1 ? 's' : ''} ({formatPrice(cartTotal)})
+              Cart: {cartItemCount} item{cartItemCount > 1 ? 's' : ''} ({formatCurrency(cartTotal)})
             </span>
           </Button>
         </div>
