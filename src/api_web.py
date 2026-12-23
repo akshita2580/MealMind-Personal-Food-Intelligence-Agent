@@ -2,6 +2,7 @@
 Web UI specific API endpoints for React frontend.
 Handles authentication, food ordering, Instamart, and Dineout operations.
 """
+
 from fastapi import APIRouter, Depends, HTTPException, Response, Cookie, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
@@ -14,11 +15,25 @@ from datetime import datetime, timezone, timedelta
 
 from .database import get_session
 from .models import (
-    User, SwiggyConnection, OAuthState, WebSession,
-    SwiggySyncLog, SwiggyFoodItemMapping, MealMindFood, DailyNutritionLog,
-    SwiggySyncStatus, SyncOrdersFromSwiggyResult, CartSyncFromMealPlanResult, MealPlanCartRequest
+    User,
+    SwiggyConnection,
+    OAuthState,
+    WebSession,
+    SwiggySyncLog,
+    SwiggyFoodItemMapping,
+    MealMindFood,
+    DailyNutritionLog,
+    SwiggySyncStatus,
+    SyncOrdersFromSwiggyResult,
+    CartSyncFromMealPlanResult,
+    MealPlanCartRequest,
 )
-from .security import decrypt_token, generate_oauth_state, generate_pkce_verifier, generate_pkce_challenge
+from .security import (
+    decrypt_token,
+    generate_oauth_state,
+    generate_pkce_verifier,
+    generate_pkce_challenge,
+)
 from . import swiggy_mcp_client
 from . import swiggy_instamart_mcp
 from . import swiggy_dineout_mcp
@@ -30,10 +45,12 @@ router = APIRouter(prefix="/api", tags=["Web UI"])
 # Database session dependency
 # -------------------------------------------------------------------------
 
+
 def _get_db_session() -> Generator[Session, None, None]:
     """Yield a SQLModel session for dependency injection."""
     with get_session() as session:
         yield session
+
 
 # -------------------------------------------------------------------------
 # Session management
@@ -41,16 +58,18 @@ def _get_db_session() -> Generator[Session, None, None]:
 
 from .models import WebSession
 
+
 def generate_session_id() -> str:
     """Generate a secure session ID."""
     return secrets.token_urlsafe(32)
+
 
 async def create_web_session(user_id: int, db: Session, expires_in_days: int = 30) -> str:
     """Create a new persistent web session for a user."""
     session_id = generate_session_id()
     now = datetime.now(timezone.utc)
     expires_at = now + timedelta(days=expires_in_days)
-    
+
     web_session = WebSession(
         id=session_id,
         user_id=user_id,
@@ -62,16 +81,14 @@ async def create_web_session(user_id: int, db: Session, expires_in_days: int = 3
     db.commit()
     return session_id
 
+
 async def get_web_session(session_id: str, db: Session) -> WebSession | None:
     """Get a web session by ID, checking expiry."""
     if not session_id:
         return None
     now = datetime.now(timezone.utc)
     session = db.exec(
-        select(WebSession).where(
-            WebSession.id == session_id,
-            WebSession.expires_at > now
-        )
+        select(WebSession).where(WebSession.id == session_id, WebSession.expires_at > now)
     ).first()
     if session:
         # Update last_used_at
@@ -79,6 +96,7 @@ async def get_web_session(session_id: str, db: Session) -> WebSession | None:
         db.add(session)
         db.commit()
     return session
+
 
 async def delete_web_session(session_id: str, db: Session) -> bool:
     """Delete a web session (logout)."""
@@ -91,6 +109,7 @@ async def delete_web_session(session_id: str, db: Session) -> bool:
         return True
     return False
 
+
 async def cleanup_expired_sessions(db: Session) -> int:
     """Clean up expired web sessions. Returns count of deleted sessions."""
     now = datetime.now(timezone.utc)
@@ -102,10 +121,11 @@ async def cleanup_expired_sessions(db: Session) -> int:
         db.commit()
     return count
 
+
 async def get_current_user(
     request: Request,
     session_id: Annotated[str | None, Cookie()] = None,
-    db: Session = Depends(_get_db_session)
+    db: Session = Depends(_get_db_session),
 ) -> User | None:
     """Get the currently authenticated user from session cookie or X-Session-ID header."""
     # Try to get session_id from cookie first, then from header
@@ -114,18 +134,20 @@ async def get_current_user(
 
     if not session_id:
         return None
-    
+
     web_session = await get_web_session(session_id, db)
     if not web_session:
         return None
-    
+
     return db.exec(select(User).where(User.id == web_session.user_id)).first()
+
 
 async def require_auth(user: User | None = Depends(get_current_user)) -> User:
     """Require authentication, raise 401 if not logged in."""
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     return user
+
 
 def get_user_token(user: User, db: Session) -> str | None:
     """Get decrypted Swiggy access token for a user."""
@@ -221,30 +243,9 @@ def _food_cart_quantities(items: object) -> dict[str, int]:
 
 def _food_cart_matches(items: object, expected: dict[str, int]) -> bool:
     actual = _food_cart_quantities(items)
-    return bool(expected) and all(actual.get(item_id) == quantity for item_id, quantity in expected.items())
-
-
-def _agent_dbg(hypothesis_id: str, location: str, message: str, data: dict) -> None:
-    # #region agent log
-    try:
-        import time
-        with open(
-            r"c:\Users\Akshita\Desktop\MealMind-Personal-Food-Intelligence-Agent\debug-dad6f0.log",
-            "a",
-            encoding="utf-8",
-        ) as fh:
-            fh.write(json.dumps({
-                "sessionId": "dad6f0",
-                "runId": "pre-fix",
-                "hypothesisId": hypothesis_id,
-                "location": location,
-                "message": message,
-                "data": data,
-                "timestamp": int(time.time() * 1000),
-            }, default=str) + "\n")
-    except Exception:
-        pass
-    # #endregion
+    return bool(expected) and all(
+        actual.get(item_id) == quantity for item_id, quantity in expected.items()
+    )
 
 
 def _cart_shape(node: object, depth: int = 0):
@@ -256,12 +257,14 @@ def _cart_shape(node: object, depth: int = 0):
         if isinstance(items, list):
             for row in items[:8]:
                 if isinstance(row, dict):
-                    item_ids.append({
-                        "id": row.get("id"),
-                        "menu_item_id": row.get("menu_item_id") or row.get("menuItemId"),
-                        "item_id": row.get("item_id") or row.get("itemId"),
-                        "qty": row.get("quantity"),
-                    })
+                    item_ids.append(
+                        {
+                            "id": row.get("id"),
+                            "menu_item_id": row.get("menu_item_id") or row.get("menuItemId"),
+                            "item_id": row.get("item_id") or row.get("itemId"),
+                            "qty": row.get("quantity"),
+                        }
+                    )
         return {
             "keys": list(node.keys())[:25],
             "success": node.get("success"),
@@ -278,37 +281,21 @@ def _cart_shape(node: object, depth: int = 0):
     return str(node)[:180]
 
 
-async def _update_food_cart_and_confirm(token: str, restaurant_id: str, address_id: str, items: list[dict]):
+async def _update_food_cart_and_confirm(
+    token: str, restaurant_id: str, address_id: str, items: list[dict]
+):
     """Try both published Food MCP cart schemas and confirm the requested rows."""
     import logging
+
     logger = logging.getLogger(__name__)
 
     expected = {item["menu_item_id"]: item["quantity"] for item in items}
     logger.info(
         "Cart sync attempt: restaurant_id=%s address_id=%s item_ids=%s",
-        restaurant_id, address_id, list(expected.keys()),
+        restaurant_id,
+        address_id,
+        list(expected.keys()),
     )
-    # #region agent log
-    _agent_dbg("H1", "api_web.py:_update_food_cart_and_confirm", "cart sync request", {
-        "restaurant_id": restaurant_id,
-        "address_len": len(str(address_id or "")),
-        "expected": expected,
-        "item_customizations": [
-            {
-                "menu_item_id": item.get("menu_item_id"),
-                "qty": item.get("quantity"),
-                "has_variants": bool(item.get("variants")),
-                "has_variantsV2": bool(item.get("variantsV2")),
-                "has_addons": bool(item.get("addons")),
-                "variantsV2_keys": list(item["variantsV2"][0].keys()) if isinstance(item.get("variantsV2"), list) and item["variantsV2"] and isinstance(item["variantsV2"][0], dict) else [],
-                "variantsV2_sample": item.get("variantsV2")[:1] if isinstance(item.get("variantsV2"), list) else None,
-                "addons_sample": item.get("addons")[:1] if isinstance(item.get("addons"), list) else None,
-            }
-            for item in items
-        ],
-        "has_minimal": hasattr(swiggy_mcp_client, "update_food_cart_minimal"),
-    })
-    # #endregion
     attempts = [
         ("cartItems/all_menu_ID_aliases", swiggy_mcp_client.update_food_cart),
         ("cartItems/id_item_id", swiggy_mcp_client.update_food_cart_compat),
@@ -324,34 +311,18 @@ async def _update_food_cart_and_confirm(token: str, restaurant_id: str, address_
             # extract the message so we can log it and try the next schema.
             tool_err = update_result.get("_tool_error") if isinstance(update_result, dict) else None
             failure = tool_err or _mcp_failure_message(update_result)
-            # #region agent log
-            _agent_dbg("H4", "api_web.py:update_result", "update_food_cart response", {
-                "schema": schema_name,
-                "failure": failure,
-                "shape": _cart_shape(update_result),
-            })
-            # #endregion
             if failure:
                 logger.warning("Cart schema %s failed: %s", schema_name, failure)
                 diagnostics.append(f"{schema_name}: {failure}")
                 continue
             update_items = _find_nested_value(update_result, {"items"})
-            update_notice = _find_nested_value(update_result, {"statusMessage", "message", "result"})
+            update_notice = _find_nested_value(
+                update_result, {"statusMessage", "message", "result"}
+            )
             cart = await swiggy_mcp_client.get_food_cart(token, address_id)
             cart_failure = _mcp_failure_message(cart)
             if not cart_failure:
                 live_items = _find_nested_value(cart, {"items"})
-                # #region agent log
-                _agent_dbg("H4", "api_web.py:get_food_cart", "live cart after update", {
-                    "schema": schema_name,
-                    "shape": _cart_shape(cart),
-                    "parsed_quantities": _food_cart_quantities(live_items),
-                    "expected": expected,
-                    "matches": _food_cart_matches(live_items, expected),
-                    "update_items_quantities": _food_cart_quantities(update_items),
-                    "update_notice": str(update_notice)[:300] if update_notice is not None else None,
-                })
-                # #endregion
                 if _food_cart_matches(live_items, expected):
                     logger.info("Cart confirmed via schema %s", schema_name)
                     return update_result, cart, live_items, schema_name
@@ -364,26 +335,26 @@ async def _update_food_cart_and_confirm(token: str, restaurant_id: str, address_
                 return update_result, update_result, update_items, schema_name
             diagnostics.append(
                 f"{schema_name}: requested {expected}, returned {_food_cart_quantities(live_items if live_items is not None else update_items)}"
-                + (f"; update response: {str(update_notice)[:300]}" if update_notice is not None else "")
+                + (
+                    f"; update response: {str(update_notice)[:300]}"
+                    if update_notice is not None
+                    else ""
+                )
                 + (f"; get_food_cart: {cart_failure}" if cart_failure else "")
             )
         except Exception as exc:
             logger.warning("Cart schema %s exception: %s", schema_name, exc)
             diagnostics.append(f"{schema_name}: {exc}")
-            # #region agent log
-            _agent_dbg("H5", "api_web.py:schema_exception", "schema raised", {
-                "schema": schema_name,
-                "error": str(exc),
-            })
-            # #endregion
     raise HTTPException(
         status_code=502,
         detail="Swiggy cart sync failed: " + " | ".join(diagnostics),
     )
 
+
 # -------------------------------------------------------------------------
 # Authentication
 # -------------------------------------------------------------------------
+
 
 @router.get("/auth/login")
 async def init_oauth_web():
@@ -400,20 +371,23 @@ async def init_oauth_web():
             state=state,
             telegram_id="web_user",  # Placeholder for web users
             code_verifier=verifier,
-            expires_at=expires_at.replace(tzinfo=None)
+            expires_at=expires_at.replace(tzinfo=None),
         )
         db.add(oauth_state)
         db.commit()
 
     # Get or register OAuth client
     from .dcr import get_or_register_client
+
     try:
         client_id = await get_or_register_client()
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to register OAuth client: {str(e)}")
 
     # Build OAuth authorization URL
-    redirect_uri = os.getenv("SWIGGY_REDIRECT_URI", "http://127.0.0.1:8000/api/auth/swiggy/callback")
+    redirect_uri = os.getenv(
+        "SWIGGY_REDIRECT_URI", "http://127.0.0.1:8000/api/auth/swiggy/callback"
+    )
     auth_base_url = "https://mcp.swiggy.com/auth/authorize"
 
     params = {
@@ -423,7 +397,7 @@ async def init_oauth_web():
         "state": state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
-        "scope": "mcp:tools"
+        "scope": "mcp:tools",
     }
 
     auth_url = f"{auth_base_url}?{urllib.parse.urlencode(params)}"
@@ -431,15 +405,17 @@ async def init_oauth_web():
     # Redirect to Swiggy OAuth
     return RedirectResponse(url=auth_url, status_code=302)
 
+
 @router.get("/auth/status")
 async def auth_status(
     request: Request,
     user: User | None = Depends(get_current_user),
     session_id: Annotated[str | None, Cookie()] = None,
-    db: Session = Depends(_get_db_session)
+    db: Session = Depends(_get_db_session),
 ):
     """Check if user is authenticated."""
     import logging
+
     logger = logging.getLogger(__name__)
 
     # Log all cookies received
@@ -461,20 +437,21 @@ async def auth_status(
         "session_valid": session_valid,
         "debug": {
             "cookies_received": list(all_cookies.keys()),
-        }
+        },
     }
+
 
 @router.post("/auth/logout")
 async def logout(
     request: Request,
     session_id: Annotated[str | None, Cookie()] = None,
     response: Response = None,
-    db: Session = Depends(_get_db_session)
+    db: Session = Depends(_get_db_session),
 ):
     """Logout and clear session."""
     if not session_id:
         session_id = request.headers.get("X-Session-ID")
-    
+
     if session_id:
         await delete_web_session(session_id, db)
 
@@ -483,15 +460,14 @@ async def logout(
 
     return {"success": True}
 
+
 # -------------------------------------------------------------------------
 # Food Delivery
 # -------------------------------------------------------------------------
 
+
 @router.get("/food/addresses")
-async def get_addresses(
-    user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
-):
+async def get_addresses(user: User = Depends(require_auth), db: Session = Depends(_get_db_session)):
     """Get user's saved addresses from Swiggy."""
     token = get_user_token(user, db)
     if not token:
@@ -503,14 +479,14 @@ async def get_addresses(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @router.post("/food/search-restaurants")
 async def search_restaurants(
-    request_body: dict,
-    user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
+    request_body: dict, user: User = Depends(require_auth), db: Session = Depends(_get_db_session)
 ):
     """Search restaurants by name or cuisine."""
     import logging
+
     logger = logging.getLogger(__name__)
 
     token = get_user_token(user, db)
@@ -530,7 +506,7 @@ async def search_restaurants(
         restaurants = []
         if isinstance(results, dict):
             logger.info(f"Results keys: {list(results.keys())}")
-            for key in ['restaurants', 'items', 'data', 'results']:
+            for key in ["restaurants", "items", "data", "results"]:
                 if key in results:
                     restaurants = results[key] if isinstance(results[key], list) else []
                     logger.info(f"Found {len(restaurants)} restaurants in '{key}' key")
@@ -543,20 +519,26 @@ async def search_restaurants(
         formatted_restaurants = []
         for r in restaurants:
             if isinstance(r, dict):
-                formatted_restaurants.append({
-                    "id": r.get("restaurantId") or r.get("id") or r.get("restaurant_id") or "",
-                    "name": r.get("restaurantName") or r.get("name") or "",
-                    "cuisine": r.get("cuisine") or r.get("cuisines") or [],
-                    "rating": r.get("rating") or 0,
-                    "delivery_time": r.get("deliveryTime") or r.get("delivery_time") or "",
-                    "cost_for_two": r.get("costForTwo") or r.get("cost_for_two") or "",
-                    "image_url": r.get("imageUrl") or r.get("image_url") or r.get("cloudinaryImageId") or ""
-                })
+                formatted_restaurants.append(
+                    {
+                        "id": r.get("restaurantId") or r.get("id") or r.get("restaurant_id") or "",
+                        "name": r.get("restaurantName") or r.get("name") or "",
+                        "cuisine": r.get("cuisine") or r.get("cuisines") or [],
+                        "rating": r.get("rating") or 0,
+                        "delivery_time": r.get("deliveryTime") or r.get("delivery_time") or "",
+                        "cost_for_two": r.get("costForTwo") or r.get("cost_for_two") or "",
+                        "image_url": r.get("imageUrl")
+                        or r.get("image_url")
+                        or r.get("cloudinaryImageId")
+                        or "",
+                    }
+                )
 
         return {"restaurants": formatted_restaurants}
     except Exception as e:
         logger.exception("Restaurant search failed")
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @router.get("/food/menu/{restaurant_id}")
 async def get_restaurant_menu(
@@ -565,11 +547,12 @@ async def get_restaurant_menu(
     page: int = 1,
     page_size: int = 5,
     user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
+    db: Session = Depends(_get_db_session),
 ):
     """Get restaurant menu."""
     import logging
     import re
+
     logger = logging.getLogger(__name__)
     from fastapi.responses import JSONResponse
 
@@ -580,7 +563,9 @@ async def get_restaurant_menu(
     if not address_id or not restaurant_id:
         raise HTTPException(status_code=422, detail="address_id and restaurant_id are required")
     if page < 1 or page_size < 1 or page_size > 8:
-        raise HTTPException(status_code=422, detail="page must be positive and page_size must be between 1 and 8")
+        raise HTTPException(
+            status_code=422, detail="page must be positive and page_size must be between 1 and 8"
+        )
 
     def clean_text(text):
         """Remove problematic Unicode characters (like unpaired surrogates)."""
@@ -589,11 +574,11 @@ async def get_restaurant_menu(
         # Remove unpaired surrogates and other problematic characters
         try:
             # Encode to utf-8 and decode, replacing errors
-            return text.encode('utf-8', 'ignore').decode('utf-8')
+            return text.encode("utf-8", "ignore").decode("utf-8")
         except:
             # If that fails, remove all non-ASCII characters
-            return re.sub(r'[^\x00-\x7F]+', '', text)
-    
+            return re.sub(r"[^\x00-\x7F]+", "", text)
+
     def clean_dict(obj):
         """Recursively clean all strings in a dictionary or list."""
         if isinstance(obj, dict):
@@ -630,14 +615,14 @@ async def get_restaurant_menu(
             detail=f"Could not load menu: {error_msg}",
         ) from e
 
+
 @router.post("/food/cart")
 async def update_food_cart(
-    request_body: dict,
-    user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
+    request_body: dict, user: User = Depends(require_auth), db: Session = Depends(_get_db_session)
 ):
     """Update food cart."""
     import logging
+
     logger = logging.getLogger(__name__)
 
     token = get_user_token(user, db)
@@ -662,10 +647,7 @@ async def update_food_cart(
 
     try:
         result = await swiggy_mcp_client.update_food_cart(
-            token,
-            restaurant_id,
-            cart_items,
-            address_id
+            token, restaurant_id, cart_items, address_id
         )
         logger.info(f"Cart update successful: {result}")
         return result
@@ -673,20 +655,16 @@ async def update_food_cart(
         logger.exception(f"Cart update failed")
         logger.error(f"Error type: {type(e).__name__}")
         logger.error(f"Error message: {str(e)}")
-        raise HTTPException(
-            status_code=502,
-            detail=f"Unable to update Swiggy food cart: {str(e)}"
-        )
+        raise HTTPException(status_code=502, detail=f"Unable to update Swiggy food cart: {str(e)}")
 
 
 @router.delete("/food/cart")
 async def clear_food_cart(
-    request_body: dict,
-    user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
+    request_body: dict, user: User = Depends(require_auth), db: Session = Depends(_get_db_session)
 ):
     """Clear food cart using flush_food_cart."""
     import logging
+
     logger = logging.getLogger(__name__)
 
     token = get_user_token(user, db)
@@ -710,10 +688,7 @@ async def clear_food_cart(
         logger.exception(f"Cart clear failed")
         logger.error(f"Error type: {type(e).__name__}")
         logger.error(f"Error message: {str(e)}")
-        raise HTTPException(
-            status_code=502,
-            detail=f"Unable to clear Swiggy food cart: {str(e)}"
-        )
+        raise HTTPException(status_code=502, detail=f"Unable to clear Swiggy food cart: {str(e)}")
 
 
 @router.get("/food/menu-item-debug")
@@ -729,13 +704,16 @@ async def debug_menu_item(
     Use this to identify which field to use as the cart itemId.
     """
     import logging
+
     logger = logging.getLogger(__name__)
     token = get_user_token(user, db)
     if not token:
         raise HTTPException(status_code=400, detail="Not connected to Swiggy")
     try:
         raw_menu = await swiggy_mcp_client.get_restaurant_menu(token, address_id, restaurant_id)
-        raw_search = await swiggy_mcp_client.search_menu(token, address_id, item_name, restaurant_id=restaurant_id)
+        raw_search = await swiggy_mcp_client.search_menu(
+            token, address_id, item_name, restaurant_id=restaurant_id
+        )
         normalize_name = lambda s: (s or "").lower().replace(" ", "")
         target = normalize_name(item_name)
 
@@ -743,9 +721,18 @@ async def debug_menu_item(
             return {
                 k: item[k]
                 for k in (
-                    "id", "item_id", "itemId", "menu_item_id", "menuItemId",
-                    "restaurantMenuItemId", "itemUniqueId", "uniqueId",
-                    "dishId", "dish_id", "productId", "product_id",
+                    "id",
+                    "item_id",
+                    "itemId",
+                    "menu_item_id",
+                    "menuItemId",
+                    "restaurantMenuItemId",
+                    "itemUniqueId",
+                    "uniqueId",
+                    "dishId",
+                    "dish_id",
+                    "productId",
+                    "product_id",
                 )
                 if k in item
             }
@@ -769,7 +756,10 @@ async def debug_menu_item(
         search_matches = find_items(raw_search)
         logger.info(
             "debug_menu_item: item=%r restaurant=%s menu_matches=%s search_matches=%s",
-            item_name, restaurant_id, menu_matches, search_matches
+            item_name,
+            restaurant_id,
+            menu_matches,
+            search_matches,
         )
         return {
             "item_name": item_name,
@@ -779,6 +769,7 @@ async def debug_menu_item(
         }
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
+
 
 @router.get("/food/menu-search")
 async def search_menu_items(
@@ -791,7 +782,9 @@ async def search_menu_items(
 ):
     """Search additional dishes in one restaurant, including later result pages."""
     if not address_id or not restaurant_id or not query.strip():
-        raise HTTPException(status_code=422, detail="address_id, restaurant_id, and query are required")
+        raise HTTPException(
+            status_code=422, detail="address_id, restaurant_id, and query are required"
+        )
     if offset < 0:
         raise HTTPException(status_code=422, detail="offset cannot be negative")
 
@@ -809,7 +802,10 @@ async def search_menu_items(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Unable to search this restaurant's menu: {e}") from e
+        raise HTTPException(
+            status_code=502, detail=f"Unable to search this restaurant's menu: {e}"
+        ) from e
+
 
 @router.post("/food/checkout-summary")
 async def sync_food_cart_and_get_summary(
@@ -822,7 +818,9 @@ async def sync_food_cart_and_get_summary(
     restaurant_id = request_body.get("restaurant_id")
     items = request_body.get("items")
     if not address_id or not restaurant_id or not isinstance(items, list) or not items:
-        raise HTTPException(status_code=422, detail="address_id, restaurant_id, and non-empty items are required")
+        raise HTTPException(
+            status_code=422, detail="address_id, restaurant_id, and non-empty items are required"
+        )
 
     normalized_items = []
     for item in items:
@@ -830,8 +828,16 @@ async def sync_food_cart_and_get_summary(
             raise HTTPException(status_code=422, detail="Each cart item must be an object")
         item_id = item.get("menu_item_id") or item.get("menuItemId") or item.get("id")
         quantity = item.get("quantity")
-        if not item_id or isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
-            raise HTTPException(status_code=422, detail="Each cart item needs a menu_item_id and positive integer quantity")
+        if (
+            not item_id
+            or isinstance(quantity, bool)
+            or not isinstance(quantity, int)
+            or quantity < 1
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Each cart item needs a menu_item_id and positive integer quantity",
+            )
         normalized = {"menu_item_id": str(item_id), "quantity": quantity}
         for customization in ("variants", "variantsV2", "addons"):
             if isinstance(item.get(customization), list):
@@ -850,7 +856,10 @@ async def sync_food_cart_and_get_summary(
         summary = await get_food_payment_options(str(address_id), user, db)
         live_items = summary.get("cart_items")
         if not isinstance(live_items, list):
-            raise HTTPException(status_code=502, detail="Swiggy returned a bill without cart contents, so the selected items could not be confirmed.")
+            raise HTTPException(
+                status_code=502,
+                detail="Swiggy returned a bill without cart contents, so the selected items could not be confirmed.",
+            )
         live_quantities = {}
         for item in live_items:
             if not isinstance(item, dict):
@@ -873,9 +882,13 @@ async def sync_food_cart_and_get_summary(
                 status_code=502,
                 detail=f"Swiggy's cart did not confirm the requested item quantities ({mismatches}); the bill was not confirmed.",
             )
-        extras = [item for item in live_items if isinstance(item, dict) and str(
-            item.get("menu_item_id") or item.get("menuItemId") or item.get("id") or ""
-        ) not in expected_quantities]
+        extras = [
+            item
+            for item in live_items
+            if isinstance(item, dict)
+            and str(item.get("menu_item_id") or item.get("menuItemId") or item.get("id") or "")
+            not in expected_quantities
+        ]
         if extras:
             extra_names = [
                 f"{item.get('name', item.get('menu_item_id', 'Item'))} × {item.get('quantity', 1)}"
@@ -890,7 +903,9 @@ async def sync_food_cart_and_get_summary(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Unable to sync cart and fetch Swiggy bill: {e}") from e
+        raise HTTPException(
+            status_code=502, detail=f"Unable to sync cart and fetch Swiggy bill: {e}"
+        ) from e
 
 
 @router.get("/food/payment-options")
@@ -917,7 +932,9 @@ async def get_food_payment_options(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Unable to fetch Swiggy's live food cart: {e}") from e
+        raise HTTPException(
+            status_code=502, detail=f"Unable to fetch Swiggy's live food cart: {e}"
+        ) from e
 
     # Payment methods are supplementary. A temporary failure here must not
     # discard the live bill already returned by get_food_cart.
@@ -943,6 +960,7 @@ async def get_food_payment_options(
             return float(value)
         if isinstance(value, str):
             import re
+
             numeric = re.sub(r"[^0-9.-]", "", value.replace(",", ""))
             try:
                 return float(numeric) if numeric else None
@@ -964,7 +982,21 @@ async def get_food_payment_options(
             else:
                 for key, child in node.items():
                     normalized_key = str(key).replace("_", "").lower()
-                    charge_words = ("delivery", "packing", "packaging", "platform", "surge", "gst", "tax", "handling", "rain", "smallorder", "discount", "coupon", "fee")
+                    charge_words = (
+                        "delivery",
+                        "packing",
+                        "packaging",
+                        "platform",
+                        "surge",
+                        "gst",
+                        "tax",
+                        "handling",
+                        "rain",
+                        "smallorder",
+                        "discount",
+                        "coupon",
+                        "fee",
+                    )
                     if any(word in normalized_key for word in charge_words):
                         amount = _amount(child)
                         if amount is not None:
@@ -973,7 +1005,21 @@ async def get_food_payment_options(
         elif path:
             key = path[-1]
             normalized = key.replace("_", "").lower()
-            charge_words = ("delivery", "packing", "packaging", "platform", "surge", "gst", "tax", "handling", "rain", "smallorder", "discount", "coupon", "fee")
+            charge_words = (
+                "delivery",
+                "packing",
+                "packaging",
+                "platform",
+                "surge",
+                "gst",
+                "tax",
+                "handling",
+                "rain",
+                "smallorder",
+                "discount",
+                "coupon",
+                "fee",
+            )
             if any(word in normalized for word in charge_words):
                 amount = _amount(node)
                 if amount is not None:
@@ -981,7 +1027,18 @@ async def get_food_payment_options(
 
     def _find_total(node):
         if isinstance(node, dict):
-            for key in ("toPay", "to_pay", "totalPayable", "total_payable", "grandTotal", "grand_total", "totalAmount", "total_amount", "orderTotal", "order_total"):
+            for key in (
+                "toPay",
+                "to_pay",
+                "totalPayable",
+                "total_payable",
+                "grandTotal",
+                "grand_total",
+                "totalAmount",
+                "total_amount",
+                "orderTotal",
+                "order_total",
+            ):
                 if key in node:
                     amount = _amount(node[key])
                     if amount is not None:
@@ -1054,7 +1111,11 @@ async def get_food_payment_options(
 
     for label, amount in _walk(cart):
         normalized_label = label.replace("_", " ").lower()
-        if "item total" in normalized_label or "itemtotal" in normalized_label or "subtotal" in normalized_label:
+        if (
+            "item total" in normalized_label
+            or "itemtotal" in normalized_label
+            or "subtotal" in normalized_label
+        ):
             continue
         key = (normalized_label, amount)
         if key not in seen:
@@ -1067,7 +1128,9 @@ async def get_food_payment_options(
     payment_methods = []
 
     if isinstance(raw, dict):
-        methods_raw = _pick(raw, "allMethods", "paymentOptions", "payment_options", "methods", "paymentMethods")
+        methods_raw = _pick(
+            raw, "allMethods", "paymentOptions", "payment_options", "methods", "paymentMethods"
+        )
         if isinstance(methods_raw, list):
             for method in methods_raw:
                 if isinstance(method, str):
@@ -1095,6 +1158,7 @@ async def place_food_order(
 ):
     """Place food order on Swiggy."""
     import logging
+
     logger = logging.getLogger(__name__)
 
     token = get_user_token(user, db)
@@ -1107,7 +1171,9 @@ async def place_food_order(
     payment_method = request_body.get("payment_method", "Cash")
 
     if not address_id or not restaurant_id or not items:
-        raise HTTPException(status_code=422, detail="address_id, restaurant_id, and items are required")
+        raise HTTPException(
+            status_code=422, detail="address_id, restaurant_id, and items are required"
+        )
 
     # First sync the cart to ensure items are on Swiggy
     try:
@@ -1118,7 +1184,10 @@ async def place_food_order(
             item_id = item.get("menu_item_id") or item.get("menuItemId") or item.get("id")
             quantity = item.get("quantity")
             if not item_id or not isinstance(quantity, int) or quantity < 1:
-                raise HTTPException(status_code=422, detail="Each cart item needs a menu_item_id and positive integer quantity")
+                raise HTTPException(
+                    status_code=422,
+                    detail="Each cart item needs a menu_item_id and positive integer quantity",
+                )
             normalized = {"menu_item_id": str(item_id), "quantity": quantity}
             for customization in ("variants", "variantsV2", "addons"):
                 if isinstance(item.get(customization), list):
@@ -1129,7 +1198,9 @@ async def place_food_order(
         await swiggy_mcp_client.flush_food_cart(token)
 
         # Sync cart with Swiggy using the robust multi-schema approach
-        await _update_food_cart_and_confirm(token, str(restaurant_id), str(address_id), normalized_items)
+        await _update_food_cart_and_confirm(
+            token, str(restaurant_id), str(address_id), normalized_items
+        )
     except HTTPException:
         raise
     except Exception as e:
@@ -1138,11 +1209,13 @@ async def place_food_order(
 
     # Now place the order
     try:
-        order_result = await swiggy_mcp_client.place_food_order(token, str(address_id), payment_method)
-        
+        order_result = await swiggy_mcp_client.place_food_order(
+            token, str(address_id), payment_method
+        )
+
         order_id = order_result.get("orderId") if isinstance(order_result, dict) else None
         status = order_result.get("status") if isinstance(order_result, dict) else None
-        
+
         if status == "PENDING_PAYMENT" and payment_method == "UPI":
             paas_id = order_result.get("paasId")
             return {
@@ -1150,32 +1223,33 @@ async def place_food_order(
                 "order_id": order_id,
                 "status": "PENDING_PAYMENT",
                 "paas_id": paas_id,
-                "message": "UPI order placed. Please approve the payment in your UPI app."
+                "message": "UPI order placed. Please approve the payment in your UPI app.",
             }
-        
+
         return {
             "success": True,
             "order_id": order_id,
             "status": status,
-            "message": "Order placed successfully"
+            "message": "Order placed successfully",
         }
     except Exception as e:
         logger.exception("Order placement failed")
         raise HTTPException(status_code=502, detail=f"Order placement failed: {e}") from e
 
+
 # -------------------------------------------------------------------------
 # Instamart
 # -------------------------------------------------------------------------
 
+
 @router.post("/instamart/search")
 async def search_products(
-    request_body: dict,
-    user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
+    request_body: dict, user: User = Depends(require_auth), db: Session = Depends(_get_db_session)
 ):
     """Search Instamart products."""
     import logging
     import json
+
     logger = logging.getLogger(__name__)
 
     token = get_user_token(user, db)
@@ -1201,33 +1275,35 @@ async def search_products(
 
             # Check for nested data structures
             # Pattern 1: {"products": [...]}
-            if 'products' in results and isinstance(results['products'], list):
-                products = results['products']
+            if "products" in results and isinstance(results["products"], list):
+                products = results["products"]
                 logger.info(f"Found {len(products)} products in 'products' key")
 
             # Pattern 2: {"items": [...]}
-            elif 'items' in results and isinstance(results['items'], list):
-                products = results['items']
+            elif "items" in results and isinstance(results["items"], list):
+                products = results["items"]
                 logger.info(f"Found {len(products)} products in 'items' key")
 
             # Pattern 3: {"data": {"products": [...]}}
-            elif 'data' in results and isinstance(results['data'], dict):
-                data = results['data']
-                if 'products' in data and isinstance(data['products'], list):
-                    products = data['products']
+            elif "data" in results and isinstance(results["data"], dict):
+                data = results["data"]
+                if "products" in data and isinstance(data["products"], list):
+                    products = data["products"]
                     logger.info(f"Found {len(products)} products in data.products")
-                elif 'items' in data and isinstance(data['items'], list):
-                    products = data['items']
+                elif "items" in data and isinstance(data["items"], list):
+                    products = data["items"]
                     logger.info(f"Found {len(products)} products in data.items")
 
             # Pattern 4: {"searches": [...]}
-            elif 'searches' in results and isinstance(results['searches'], list):
-                products = results['searches']
+            elif "searches" in results and isinstance(results["searches"], list):
+                products = results["searches"]
                 logger.info(f"Found {len(products)} products in 'searches' key")
 
             # If still no products found, log full structure
             if not products:
-                logger.warning(f"Could not find products array. Full structure: {json.dumps(results, indent=2, default=str)[:1000]}")
+                logger.warning(
+                    f"Could not find products array. Full structure: {json.dumps(results, indent=2, default=str)[:1000]}"
+                )
 
         elif isinstance(results, list):
             products = results
@@ -1250,11 +1326,10 @@ async def search_products(
         logger.exception("Instamart search failed")
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @router.get("/instamart/cart")
 async def get_instamart_cart(
-    request: Request,
-    user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
+    request: Request, user: User = Depends(require_auth), db: Session = Depends(_get_db_session)
 ):
     """Get the current Instamart cart."""
     token = get_user_token(user, db)
@@ -1275,23 +1350,23 @@ async def get_instamart_cart(
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Unable to load Instamart cart: {e}") from e
 
+
 @router.post("/instamart/cart")
 async def update_instamart_cart(
-    request_body: dict,
-    user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
+    request_body: dict, user: User = Depends(require_auth), db: Session = Depends(_get_db_session)
 ):
     """Update the Instamart cart (add/update/remove items)."""
     import logging
+
     logger = logging.getLogger(__name__)
-    
+
     token = get_user_token(user, db)
     if not token:
         raise HTTPException(status_code=400, detail="Not connected to Swiggy")
 
     address_id = request_body.get("address_id")
     items = request_body.get("items", [])  # [{spinId: "...", quantity: 1}]
-    
+
     logger.info(f"=== INSTAMART CART UPDATE DEBUG ===")
     logger.info(f"Address ID: {address_id}")
     logger.info(f"Items count: {len(items)}")
@@ -1335,10 +1410,10 @@ async def update_instamart_cart(
         logger.error(f"Error message: {str(e)}")
         raise HTTPException(status_code=502, detail=f"Unable to update Instamart cart: {e}") from e
 
+
 @router.delete("/instamart/cart")
 async def clear_instamart_cart(
-    user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
+    user: User = Depends(require_auth), db: Session = Depends(_get_db_session)
 ):
     """Clear the Instamart cart."""
     token = get_user_token(user, db)
@@ -1356,9 +1431,11 @@ async def clear_instamart_cart(
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Unable to clear Instamart cart: {e}") from e
 
+
 # -------------------------------------------------------------------------
 # Orders & Analytics
 # -------------------------------------------------------------------------
+
 
 @router.get("/orders")
 async def get_orders(
@@ -1367,7 +1444,7 @@ async def get_orders(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     restaurant: Optional[str] = None,
-    limit: int = 50
+    limit: int = 50,
 ):
     """Get user's order history with optional filters."""
     from . import repository
@@ -1394,36 +1471,37 @@ async def get_orders(
         items_query = select(OrderItem).where(OrderItem.order_id == o.order_id)
         items = db.exec(items_query).all()
 
-        result.append({
-            "id": o.order_id,
-            "order_id": o.order_id,
-            "restaurant_name": o.restaurant_name,
-            "restaurant_area": o.restaurant_locality or "",
-            "restaurant_locality": o.restaurant_locality or "",
-            "restaurant_city": o.restaurant_city or "",
-            "order_total": float(o.order_total) if o.order_total else 0,
-            "order_time": o.order_time.isoformat() if o.order_time else None,
-            "delivery_time": None,  # Not available in current schema
-            "is_veg": any(item.is_veg for item in items) if items else False,
-            "order_items": [item.name for item in items],
-            "items": [
-                {
-                    "item_id": item.item_id,
-                    "name": item.name,
-                    "quantity": item.quantity,
-                    "price": item.price,
-                    "is_veg": item.is_veg
-                } for item in items
-            ],
-            "cuisines": o.cuisine_list,
-            "order_status": o.order_status,
-            "payment_method": o.payment_method
-        })
+        result.append(
+            {
+                "id": o.order_id,
+                "order_id": o.order_id,
+                "restaurant_name": o.restaurant_name,
+                "restaurant_area": o.restaurant_locality or "",
+                "restaurant_locality": o.restaurant_locality or "",
+                "restaurant_city": o.restaurant_city or "",
+                "order_total": float(o.order_total) if o.order_total else 0,
+                "order_time": o.order_time.isoformat() if o.order_time else None,
+                "delivery_time": None,  # Not available in current schema
+                "is_veg": any(item.is_veg for item in items) if items else False,
+                "order_items": [item.name for item in items],
+                "items": [
+                    {
+                        "item_id": item.item_id,
+                        "name": item.name,
+                        "quantity": item.quantity,
+                        "price": item.price,
+                        "is_veg": item.is_veg,
+                    }
+                    for item in items
+                ],
+                "cuisines": o.cuisine_list,
+                "order_status": o.order_status,
+                "payment_method": o.payment_method,
+            }
+        )
 
-    return {
-        "orders": result,
-        "total_count": len(result)
-    }
+    return {"orders": result, "total_count": len(result)}
+
 
 @router.post("/orders/sync")
 async def sync_user_orders(
@@ -1433,7 +1511,9 @@ async def sync_user_orders(
     """Fetch the signed-in user's Swiggy order history and store it locally."""
     token = get_user_token(user, db)
     if not token:
-        raise HTTPException(status_code=400, detail="Connect or reconnect your Swiggy account first")
+        raise HTTPException(
+            status_code=400, detail="Connect or reconnect your Swiggy account first"
+        )
 
     try:
         addresses = await swiggy_mcp_client.get_addresses(token)
@@ -1447,7 +1527,9 @@ async def sync_user_orders(
             None,
         )
         if not address_id:
-            raise HTTPException(status_code=502, detail="Swiggy returned no usable delivery address")
+            raise HTTPException(
+                status_code=502, detail="Swiggy returned no usable delivery address"
+            )
 
         raw_orders = await swiggy_mcp_client.get_food_orders(token, str(address_id))
         if raw_orders and not any(
@@ -1472,91 +1554,103 @@ async def sync_user_orders(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Unable to sync orders from Swiggy: {e}") from e
+        raise HTTPException(
+            status_code=502, detail=f"Unable to sync orders from Swiggy: {e}"
+        ) from e
+
 
 @router.get("/analytics")
 async def get_analytics(
     user: User = Depends(require_auth),
     db: Session = Depends(_get_db_session),
     start_date: Optional[str] = None,
-    end_date: Optional[str] = None
+    end_date: Optional[str] = None,
 ):
     """Get spending analytics and statistics."""
     from . import repository
 
     # Use build_analytics (not get_analytics which doesn't exist)
     result = repository.build_analytics(
-        db,
-        user_id=user.id,
-        start_date=start_date,
-        end_date=end_date,
-        analysis_type="summary"
+        db, user_id=user.id, start_date=start_date, end_date=end_date, analysis_type="summary"
     )
 
     # Extract data from result
-    summary = result.summary if hasattr(result, 'summary') else result
+    summary = result.summary if hasattr(result, "summary") else result
 
     return {
-        "total_spent": summary.total_spent if hasattr(summary, 'total_spent') else 0,
-        "order_count": summary.total_orders if hasattr(summary, 'total_orders') else 0,
-        "avg_order_value": summary.average_order_value if hasattr(summary, 'average_order_value') else 0,
+        "total_spent": summary.total_spent if hasattr(summary, "total_spent") else 0,
+        "order_count": summary.total_orders if hasattr(summary, "total_orders") else 0,
+        "avg_order_value": (
+            summary.average_order_value if hasattr(summary, "average_order_value") else 0
+        ),
         "date_range": {
-            "start": (summary.first_order if hasattr(summary, 'first_order') and summary.first_order else None) or start_date or "",
-            "end": (summary.last_order if hasattr(summary, 'last_order') and summary.last_order else None) or end_date or ""
+            "start": (
+                summary.first_order
+                if hasattr(summary, "first_order") and summary.first_order
+                else None
+            )
+            or start_date
+            or "",
+            "end": (
+                summary.last_order
+                if hasattr(summary, "last_order") and summary.last_order
+                else None
+            )
+            or end_date
+            or "",
         },
         "top_restaurants": result.top_restaurants or [],
         "top_cuisines": result.top_cuisines or [],
         "monthly_spending": result.monthly_trends or [],
         "veg_vs_nonveg": {
             "veg_orders": 0,  # Not available in current data model
-            "nonveg_orders": 0
-        }
+            "nonveg_orders": 0,
+        },
     }
 
+
 @router.get("/insights")
-async def get_insights(
-    user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
-):
+async def get_insights(user: User = Depends(require_auth), db: Session = Depends(_get_db_session)):
     """Get personalized food insights and recommendations."""
     from .services.insight_engine import build_food_insights_response
 
     try:
         # Use the same insight engine as the main API
         insights_response = build_food_insights_response(
-            db,
-            user_id=user.id,
-            start_date=None,
-            end_date=None,
-            period=None
+            db, user_id=user.id, start_date=None, end_date=None, period=None
         )
 
         return {
-            "insights": insights_response.insights if hasattr(insights_response, 'insights') else [],
-            "generated_at": insights_response.generated_at if hasattr(insights_response, 'generated_at') else None
+            "insights": (
+                insights_response.insights if hasattr(insights_response, "insights") else []
+            ),
+            "generated_at": (
+                insights_response.generated_at
+                if hasattr(insights_response, "generated_at")
+                else None
+            ),
         }
     except Exception as e:
         import logging
+
         logger = logging.getLogger(__name__)
         logger.error(f"Failed to generate insights: {str(e)}")
         # Return empty insights on error
-        return {
-            "insights": [],
-            "generated_at": None
-        }
+        return {"insights": [], "generated_at": None}
+
 
 # -------------------------------------------------------------------------
 # Dineout
 # -------------------------------------------------------------------------
 
+
 @router.post("/dineout/search")
 async def search_venues(
-    request_body: dict,
-    user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
+    request_body: dict, user: User = Depends(require_auth), db: Session = Depends(_get_db_session)
 ):
     """Search Dineout venues."""
     import logging
+
     logger = logging.getLogger(__name__)
 
     token = get_user_token(user, db)
@@ -1569,7 +1663,9 @@ async def search_venues(
     lng = request_body.get("lng")
 
     try:
-        results = await swiggy_dineout_mcp.search_restaurants_dineout(token, query, address_id, lat, lng)
+        results = await swiggy_dineout_mcp.search_restaurants_dineout(
+            token, query, address_id, lat, lng
+        )
 
         logger.info(f"=== DINEOUT SEARCH BACKEND DEBUG ===")
         logger.info(f"Raw results type: {type(results)}")
@@ -1578,7 +1674,7 @@ async def search_venues(
         venues = []
         if isinstance(results, dict):
             logger.info(f"Results keys: {list(results.keys())}")
-            for key in ['restaurants', 'venues', 'items', 'data', 'results']:
+            for key in ["restaurants", "venues", "items", "data", "results"]:
                 if key in results:
                     venues = results[key] if isinstance(results[key], list) else []
                     logger.info(f"Found {len(venues)} venues in '{key}' key")
@@ -1591,27 +1687,33 @@ async def search_venues(
         formatted_venues = []
         for v in venues:
             if isinstance(v, dict):
-                formatted_venues.append({
-                    "id": v.get("id") or v.get("restaurantId") or v.get("restaurant_id") or "",
-                    "name": v.get("name") or v.get("restaurantName") or "",
-                    "cuisine": v.get("cuisine") or v.get("cuisines") or [],
-                    "rating": v.get("rating") or 0,
-                    "cost_for_two": v.get("costForTwo") or v.get("cost_for_two") or "",
-                    "location": v.get("location") or v.get("locality") or v.get("area") or "",
-                    "image_url": v.get("imageUrl") or v.get("image_url") or v.get("cloudinaryImageId") or ""
-                })
+                formatted_venues.append(
+                    {
+                        "id": v.get("id") or v.get("restaurantId") or v.get("restaurant_id") or "",
+                        "name": v.get("name") or v.get("restaurantName") or "",
+                        "cuisine": v.get("cuisine") or v.get("cuisines") or [],
+                        "rating": v.get("rating") or 0,
+                        "cost_for_two": v.get("costForTwo") or v.get("cost_for_two") or "",
+                        "location": v.get("location") or v.get("locality") or v.get("area") or "",
+                        "image_url": v.get("imageUrl")
+                        or v.get("image_url")
+                        or v.get("cloudinaryImageId")
+                        or "",
+                    }
+                )
 
         return {"venues": formatted_venues}
     except Exception as e:
         logger.exception("Dineout search failed")
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @router.get("/dineout/slots")
 async def get_dineout_slots(
     restaurant_id: str,
     date: str,
     user: User = Depends(require_auth),
-    db: Session = Depends(_get_db_session)
+    db: Session = Depends(_get_db_session),
 ):
     """Get available booking slots for a Dineout restaurant."""
     token = get_user_token(user, db)
@@ -1625,14 +1727,18 @@ async def get_dineout_slots(
     lng = address.get("longitude") or address.get("lng") or 0.0
 
     try:
-        slots = await swiggy_dineout_mcp.get_available_slots(token, restaurant_id, date, float(lat), float(lng))
+        slots = await swiggy_dineout_mcp.get_available_slots(
+            token, restaurant_id, date, float(lat), float(lng)
+        )
         return slots
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 # -------------------------------------------------------------------------
 # Swiggy Sync Integration
 # -------------------------------------------------------------------------
+
 
 @router.get("/swiggy/sync/status", response_model=SwiggySyncStatus)
 async def get_swiggy_sync_status(
@@ -1653,7 +1759,7 @@ async def sync_orders_from_swiggy(
     """Manually trigger order sync from Swiggy."""
     address_id = request_body.get("address_id")
     max_orders = request_body.get("max_orders", 100)
-    
+
     if not address_id:
         # Try to get default address
         token = get_user_token(user, db)
@@ -1669,8 +1775,10 @@ async def sync_orders_from_swiggy(
             None,
         )
         if not address_id:
-            raise HTTPException(status_code=400, detail="No delivery address found. Please provide address_id.")
-    
+            raise HTTPException(
+                status_code=400, detail="No delivery address found. Please provide address_id."
+            )
+
     sync_service = SwiggySyncService(db)
     return await sync_service.sync_orders_from_swiggy(user.id, str(address_id), max_orders)
 
@@ -1696,7 +1804,7 @@ async def get_swiggy_sync_history(
     """Get paginated sync history."""
     sync_service = SwiggySyncService(db)
     logs = sync_service.get_sync_history(user.id, limit, offset)
-    
+
     return {
         "logs": [
             {
@@ -1742,33 +1850,39 @@ async def get_food_mappings(
     if verified_only:
         query = query.where(SwiggyFoodItemMapping.verified_by_user == True)
     query = query.order_by(SwiggyFoodItemMapping.created_at.desc()).limit(limit).offset(offset)
-    
+
     mappings = list(db.exec(query))
-    
+
     # Include MealMind food info
     result = []
     for m in mappings:
         food = None
         if m.mealmind_food_id:
             food = db.get(MealMindFood, m.mealmind_food_id)
-        result.append({
-            "id": m.id,
-            "swiggy_restaurant_id": m.swiggy_restaurant_id,
-            "swiggy_menu_item_id": m.swiggy_menu_item_id,
-            "swiggy_item_name": m.swiggy_item_name,
-            "mealmind_food_id": m.mealmind_food_id,
-            "confidence": m.confidence,
-            "verified_by_user": m.verified_by_user,
-            "food": {
-                "id": food.id,
-                "name": food.name,
-                "calories_per_100g": food.calories_per_100g,
-                "protein_g_per_100g": food.protein_g_per_100g,
-                "carbs_g_per_100g": food.carbs_g_per_100g,
-                "fat_g_per_100g": food.fat_g_per_100g,
-            } if food else None,
-        })
-    
+        result.append(
+            {
+                "id": m.id,
+                "swiggy_restaurant_id": m.swiggy_restaurant_id,
+                "swiggy_menu_item_id": m.swiggy_menu_item_id,
+                "swiggy_item_name": m.swiggy_item_name,
+                "mealmind_food_id": m.mealmind_food_id,
+                "confidence": m.confidence,
+                "verified_by_user": m.verified_by_user,
+                "food": (
+                    {
+                        "id": food.id,
+                        "name": food.name,
+                        "calories_per_100g": food.calories_per_100g,
+                        "protein_g_per_100g": food.protein_g_per_100g,
+                        "carbs_g_per_100g": food.carbs_g_per_100g,
+                        "fat_g_per_100g": food.fat_g_per_100g,
+                    }
+                    if food
+                    else None
+                ),
+            }
+        )
+
     return {"mappings": result, "total": len(result)}
 
 
@@ -1783,19 +1897,19 @@ async def update_food_mapping(
     mapping = db.get(SwiggyFoodItemMapping, mapping_id)
     if not mapping or mapping.user_id != user.id:
         raise HTTPException(status_code=404, detail="Mapping not found")
-    
+
     if "mealmind_food_id" in request_body:
         mapping.mealmind_food_id = request_body["mealmind_food_id"]
     if "verified_by_user" in request_body:
         mapping.verified_by_user = request_body["verified_by_user"]
     if "confidence" in request_body:
         mapping.confidence = float(request_body["confidence"])
-    
+
     mapping.updated_at = datetime.now(timezone.utc)
     db.add(mapping)
     db.commit()
     db.refresh(mapping)
-    
+
     return {"success": True, "mapping_id": mapping.id}
 
 
@@ -1810,7 +1924,7 @@ async def create_mealmind_food(
     for field in required:
         if field not in request_body:
             raise HTTPException(status_code=422, detail=f"Missing required field: {field}")
-    
+
     food = MealMindFood(
         user_id=user.id,
         name=request_body["name"],
@@ -1830,7 +1944,7 @@ async def create_mealmind_food(
     db.add(food)
     db.commit()
     db.refresh(food)
-    
+
     return {"success": True, "food_id": food.id}
 
 
@@ -1845,9 +1959,11 @@ async def list_mealmind_foods(
     """List MealMind foods for nutrition tracking."""
     query = select(MealMindFood).where(MealMindFood.user_id == user.id)
     if search:
-        query = query.where(MealMindFood.name.contains(search) | MealMindFood.canonical_name.contains(search))
+        query = query.where(
+            MealMindFood.name.contains(search) | MealMindFood.canonical_name.contains(search)
+        )
     query = query.order_by(MealMindFood.name).limit(limit).offset(offset)
-    
+
     foods = list(db.exec(query))
     return {"foods": foods, "total": len(foods)}
 
@@ -1863,17 +1979,21 @@ async def log_nutrition(
     for field in required:
         if field not in request_body:
             raise HTTPException(status_code=422, detail=f"Missing required field: {field}")
-    
+
     food = db.get(MealMindFood, request_body["food_id"])
     if not food or food.user_id != user.id:
         raise HTTPException(status_code=404, detail="Food not found")
-    
+
     # Calculate nutrition based on quantity
     factor = request_body["quantity_g"] / food.serving_size_g
-    
+
     log = DailyNutritionLog(
         user_id=user.id,
-        log_date=datetime.fromisoformat(request_body["log_date"]).date() if isinstance(request_body["log_date"], str) else request_body["log_date"],
+        log_date=(
+            datetime.fromisoformat(request_body["log_date"]).date()
+            if isinstance(request_body["log_date"], str)
+            else request_body["log_date"]
+        ),
         meal_type=request_body["meal_type"],
         swiggy_order_id=request_body.get("swiggy_order_id"),
         food_id=food.id,
@@ -1884,14 +2004,16 @@ async def log_nutrition(
         fat_g=round((food.fat_g_per_100g or 0) * factor, 1),
         fiber_g=round((food.fiber_g_per_100g or 0) * factor, 1) if food.fiber_g_per_100g else None,
         sugar_g=round((food.sugar_g_per_100g or 0) * factor, 1) if food.sugar_g_per_100g else None,
-        sodium_mg=round((food.sodium_mg_per_100g or 0) * factor, 1) if food.sodium_mg_per_100g else None,
+        sodium_mg=(
+            round((food.sodium_mg_per_100g or 0) * factor, 1) if food.sodium_mg_per_100g else None
+        ),
         source=request_body.get("source", "manual_entry"),
         notes=request_body.get("notes", ""),
     )
     db.add(log)
     db.commit()
     db.refresh(log)
-    
+
     return {"success": True, "log_id": log.id}
 
 
@@ -1903,40 +2025,58 @@ async def get_daily_nutrition(
 ):
     """Get daily nutrition summary for a date."""
     from datetime import date as date_cls
+
     log_date = datetime.fromisoformat(date).date() if isinstance(date, str) else date
-    
-    logs = list(db.exec(
-        select(DailyNutritionLog).where(
-            DailyNutritionLog.user_id == user.id,
-            DailyNutritionLog.log_date == log_date,
-        ).order_by(DailyNutritionLog.meal_type)
-    ))
-    
+
+    logs = list(
+        db.exec(
+            select(DailyNutritionLog)
+            .where(
+                DailyNutritionLog.user_id == user.id,
+                DailyNutritionLog.log_date == log_date,
+            )
+            .order_by(DailyNutritionLog.meal_type)
+        )
+    )
+
     # Aggregate by meal type
     meals = {}
-    totals = {"calories": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0, "fiber_g": 0, "sugar_g": 0, "sodium_mg": 0}
-    
+    totals = {
+        "calories": 0,
+        "protein_g": 0,
+        "carbs_g": 0,
+        "fat_g": 0,
+        "fiber_g": 0,
+        "sugar_g": 0,
+        "sodium_mg": 0,
+    }
+
     for log in logs:
         if log.meal_type not in meals:
-            meals[log.meal_type] = {"items": [], "totals": {"calories": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0}}
-        meals[log.meal_type]["items"].append({
-            "id": log.id,
-            "food_id": log.food_id,
-            "food_name": log.food.name if log.food else "Unknown",
-            "quantity_g": log.quantity_g,
-            "calories": log.calories,
-            "protein_g": log.protein_g,
-            "carbs_g": log.carbs_g,
-            "fat_g": log.fat_g,
-            "fiber_g": log.fiber_g,
-            "source": log.source,
-            "swiggy_order_id": log.swiggy_order_id,
-        })
+            meals[log.meal_type] = {
+                "items": [],
+                "totals": {"calories": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0},
+            }
+        meals[log.meal_type]["items"].append(
+            {
+                "id": log.id,
+                "food_id": log.food_id,
+                "food_name": log.food.name if log.food else "Unknown",
+                "quantity_g": log.quantity_g,
+                "calories": log.calories,
+                "protein_g": log.protein_g,
+                "carbs_g": log.carbs_g,
+                "fat_g": log.fat_g,
+                "fiber_g": log.fiber_g,
+                "source": log.source,
+                "swiggy_order_id": log.swiggy_order_id,
+            }
+        )
         meals[log.meal_type]["totals"]["calories"] += log.calories
         meals[log.meal_type]["totals"]["protein_g"] += log.protein_g
         meals[log.meal_type]["totals"]["carbs_g"] += log.carbs_g
         meals[log.meal_type]["totals"]["fat_g"] += log.fat_g
-        
+
         totals["calories"] += log.calories
         totals["protein_g"] += log.protein_g
         totals["carbs_g"] += log.carbs_g
@@ -1944,7 +2084,7 @@ async def get_daily_nutrition(
         totals["fiber_g"] += log.fiber_g or 0
         totals["sugar_g"] += log.sugar_g or 0
         totals["sodium_mg"] += log.sodium_mg or 0
-    
+
     return {
         "date": str(log_date),
         "meals": meals,
@@ -1961,26 +2101,39 @@ async def get_weekly_nutrition(
 ):
     """Get weekly nutrition summary."""
     from datetime import date as date_cls, timedelta
-    
+
     if start_date:
         start = datetime.fromisoformat(start_date).date()
     else:
         start = date_cls.today() - timedelta(days=6)
     end = start + timedelta(days=6)
-    
-    logs = list(db.exec(
-        select(DailyNutritionLog).where(
-            DailyNutritionLog.user_id == user.id,
-            DailyNutritionLog.log_date >= start,
-            DailyNutritionLog.log_date <= end,
-        ).order_by(DailyNutritionLog.log_date, DailyNutritionLog.meal_type)
-    ))
-    
+
+    logs = list(
+        db.exec(
+            select(DailyNutritionLog)
+            .where(
+                DailyNutritionLog.user_id == user.id,
+                DailyNutritionLog.log_date >= start,
+                DailyNutritionLog.log_date <= end,
+            )
+            .order_by(DailyNutritionLog.log_date, DailyNutritionLog.meal_type)
+        )
+    )
+
     daily = {}
     for log in logs:
         date_str = str(log.log_date)
         if date_str not in daily:
-            daily[date_str] = {"calories": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0, "fiber_g": 0, "sugar_g": 0, "sodium_mg": 0, "items": 0}
+            daily[date_str] = {
+                "calories": 0,
+                "protein_g": 0,
+                "carbs_g": 0,
+                "fat_g": 0,
+                "fiber_g": 0,
+                "sugar_g": 0,
+                "sodium_mg": 0,
+                "items": 0,
+            }
         daily[date_str]["calories"] += log.calories
         daily[date_str]["protein_g"] += log.protein_g
         daily[date_str]["carbs_g"] += log.carbs_g
@@ -1989,13 +2142,22 @@ async def get_weekly_nutrition(
         daily[date_str]["sugar_g"] += log.sugar_g or 0
         daily[date_str]["sodium_mg"] += log.sodium_mg or 0
         daily[date_str]["items"] += 1
-    
+
     # Fill missing days
     current = start
     while current <= end:
         date_str = str(current)
         if date_str not in daily:
-            daily[date_str] = {"calories": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0, "fiber_g": 0, "sugar_g": 0, "sodium_mg": 0, "items": 0}
+            daily[date_str] = {
+                "calories": 0,
+                "protein_g": 0,
+                "carbs_g": 0,
+                "fat_g": 0,
+                "fiber_g": 0,
+                "sugar_g": 0,
+                "sodium_mg": 0,
+                "items": 0,
+            }
         current += timedelta(days=1)
-    
+
     return {"week_start": str(start), "week_end": str(end), "daily": daily}

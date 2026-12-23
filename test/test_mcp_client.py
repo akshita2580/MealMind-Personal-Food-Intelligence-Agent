@@ -1,8 +1,14 @@
 import pytest
 from unittest.mock import patch, AsyncMock, MagicMock
-from src.swiggy_mcp_client import _mcp_call, get_addresses, get_restaurant_menu
+from src.swiggy_mcp_client import _mcp_call, get_addresses, get_restaurant_menu, clear_mcp_cache
 from src.swiggy_instamart_mcp import get_cart
 import httpx
+
+
+@pytest.fixture(autouse=True)
+def _clear_mcp_cache():
+    """Clear MCP cache before each test to prevent interference."""
+    clear_mcp_cache()
 
 @pytest.mark.asyncio
 async def test_mcp_headers():

@@ -12,6 +12,10 @@ _MCP_MAX_RETRIES = 3
 # Base delay in seconds; doubles each retry (0.5 -> 1 -> 2)
 _MCP_RETRY_BASE_DELAY = 0.5
 
+# Rate limit retry settings
+_MCP_MAX_RATE_LIMIT_RETRIES = 5
+_MCP_RATE_LIMIT_BASE_DELAY = 2.0
+
 
 async def mcp_call(access_token: str, base_url: str, tool_name: str, arguments: dict[str, Any]) -> dict:
     """
@@ -50,7 +54,10 @@ async def mcp_call(access_token: str, base_url: str, tool_name: str, arguments: 
     )
 
     last_exc: Exception | None = None
-    for attempt in range(1, _MCP_MAX_RETRIES + 1):
+    network_attempt = 0
+    rate_limit_attempt = 0
+
+    while True:
         try:
             async with httpx.AsyncClient() as client:
                 # Increased timeouts for slow network conditions
@@ -67,6 +74,27 @@ async def mcp_call(access_token: str, base_url: str, tool_name: str, arguments: 
                     raise RuntimeError(f"Swiggy MCP {tool_name} error: Permission/scope issue.")
                 elif response.status_code == 406:
                     raise RuntimeError(f"Swiggy MCP {tool_name} error: Protocol/request format issue.")
+                elif response.status_code == 429:
+                    # Rate limited - retry with exponential backoff
+                    retry_after = response.headers.get("Retry-After")
+                    if retry_after and retry_after.isdigit():
+                        delay = min(int(retry_after), 60)  # Cap at 60 seconds
+                    else:
+                        delay = _MCP_RATE_LIMIT_BASE_DELAY * (2 ** rate_limit_attempt)
+                        delay = min(delay, 30)  # Cap at 30 seconds
+                    if rate_limit_attempt < _MCP_MAX_RATE_LIMIT_RETRIES:
+                        logger.warning(
+                            "Swiggy MCP %s rate limited (attempt %d/%d), retrying in %.1fs",
+                            tool_name,
+                            rate_limit_attempt + 1,
+                            _MCP_MAX_RATE_LIMIT_RETRIES,
+                            delay,
+                        )
+                        rate_limit_attempt += 1
+                        await asyncio.sleep(delay)
+                        continue
+                    error_body = response.text[:500]
+                    raise RuntimeError(f"Swiggy MCP {tool_name} error: HTTP 429: {error_body or 'empty response body'} (rate limit exceeded after retries)")
                 elif response.status_code >= 500:
                     error_body = response.text[:500]
                     raise RuntimeError(f"Swiggy MCP {tool_name} error: HTTP {response.status_code}: {error_body or 'empty response body'}")
@@ -110,6 +138,25 @@ async def mcp_call(access_token: str, base_url: str, tool_name: str, arguments: 
             raise RuntimeError(f"Swiggy MCP {tool_name} error: Network timeout.") from exc
 
         except httpx.HTTPStatusError as exc:
+            # Handle 429 in case it wasn't caught above
+            if exc.response.status_code == 429:
+                retry_after = exc.response.headers.get("Retry-After")
+                if retry_after and retry_after.isdigit():
+                    delay = min(int(retry_after), 60)
+                else:
+                    delay = _MCP_RATE_LIMIT_BASE_DELAY * (2 ** rate_limit_attempt)
+                    delay = min(delay, 30)
+                if rate_limit_attempt < _MCP_MAX_RATE_LIMIT_RETRIES:
+                    logger.warning(
+                        "Swiggy MCP %s rate limited (attempt %d/%d), retrying in %.1fs",
+                        tool_name,
+                        rate_limit_attempt + 1,
+                        _MCP_MAX_RATE_LIMIT_RETRIES,
+                        delay,
+                    )
+                    rate_limit_attempt += 1
+                    await asyncio.sleep(delay)
+                    continue
             response_body = exc.response.text[:1000]
             logger.error(
                 "Swiggy MCP %s HTTP error: status=%s body=%r",
@@ -127,12 +174,13 @@ async def mcp_call(access_token: str, base_url: str, tool_name: str, arguments: 
 
         except httpx.RequestError as exc:
             # Covers DNS failures (getaddrinfo), connection errors, etc.
-            delay = _MCP_RETRY_BASE_DELAY * (2 ** (attempt - 1))
-            if attempt < _MCP_MAX_RETRIES:
+            network_attempt += 1
+            delay = _MCP_RETRY_BASE_DELAY * (2 ** (network_attempt - 1))
+            if network_attempt < _MCP_MAX_RETRIES:
                 logger.warning(
                     "Swiggy MCP %s transient network error (attempt %d/%d), retrying in %.1fs: %s",
                     tool_name,
-                    attempt,
+                    network_attempt,
                     _MCP_MAX_RETRIES,
                     delay,
                     exc,
@@ -142,9 +190,6 @@ async def mcp_call(access_token: str, base_url: str, tool_name: str, arguments: 
             else:
                 logger.error("Swiggy MCP %s network error after %d attempts: %s", tool_name, _MCP_MAX_RETRIES, exc)
                 raise RuntimeError(f"Swiggy MCP {tool_name} error: Network error {exc}") from exc
-
-    # Should not reach here, but satisfy the type checker
-    raise RuntimeError(f"Swiggy MCP {tool_name} error: Network error {last_exc}")
 
 
 def _decode_mcp_response(response: httpx.Response, tool_name: str) -> dict[str, Any]:
