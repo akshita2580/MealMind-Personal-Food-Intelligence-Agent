@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { getAddresses, searchRestaurants, getRestaurantMenu, searchMenu, updateFoodCart, clearFoodCart, getPaymentOptions, type FeeBreakdownItem, type Address, type Restaurant, type MenuItem, type CartVariant, type CartVariantsV2Group, type CartAddon, type SearchMenuResponse, type SearchRestaurantsResponse } from '@/services/api'
+import { formatCurrency } from '@/lib/utils'
 import { AddressSelector } from '@/components/ui/address-selector'
 import { VirtualizedList } from '@/components/ui/virtualized-list'
 
@@ -64,7 +65,6 @@ function selectSwiggyCustomizations(item: MenuItem): { variants?: CartVariant[];
 interface MenuItemCardProps {
   item: MenuItem
   idx: number
-  formatPrice: (price: number) => string
   quantityInCart: number
   onAddToCart: (item: MenuItem) => void
 }
@@ -72,7 +72,6 @@ interface MenuItemCardProps {
 const MenuItemCard = memo(function MenuItemCard({
   item,
   idx,
-  formatPrice,
   quantityInCart,
   onAddToCart,
 }: MenuItemCardProps) {
@@ -111,7 +110,7 @@ const MenuItemCard = memo(function MenuItemCard({
             </div>
             <div className="flex items-center justify-between mt-3">
               <span className="font-bold text-lg">
-                {itemPrice > 0 ? formatPrice(itemPrice) : 'Price on request'}
+                {itemPrice > 0 ? formatCurrency(itemPrice) : 'Price on request'}
               </span>
               <Button size="sm" onClick={() => onAddToCart(item)}>
                 <Plus className="h-4 w-4 mr-1" />
@@ -648,13 +647,6 @@ export default function FoodDelivery() {
     }
   }
   
-  const formatPrice = (price: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0
-    }).format(price)
-  }
 
   const cartItemsList = Object.values(cart)
   const cartItemCount = cartItemsList.reduce((sum, ci) => sum + ci.quantity, 0)
@@ -796,7 +788,6 @@ export default function FoodDelivery() {
                     <MenuItemCard
                       item={item}
                       idx={idx}
-                      formatPrice={formatPrice}
                       quantityInCart={quantityInCart}
                       onAddToCart={(item) => void addToCart(item)}
                     />
@@ -932,7 +923,7 @@ export default function FoodDelivery() {
         >
           <ShoppingCart className="h-5 w-5" />
           <span className="font-semibold text-sm">
-            Cart: {cartItemCount} item{cartItemCount > 1 ? 's' : ''} ({formatPrice(cartTotalAmount)})
+            Cart: {cartItemCount} item{cartItemCount > 1 ? 's' : ''} ({formatCurrency(cartTotalAmount)})
           </span>
         </button>
       )}
@@ -990,7 +981,7 @@ export default function FoodDelivery() {
                       <div className="flex-1 min-w-0">
                         <p className="font-medium truncate">{itemName}</p>
                         <p className="text-sm text-muted-foreground">
-                          {itemPrice > 0 ? formatPrice(itemPrice) : 'Price on request'} × {quantity}
+                          {itemPrice > 0 ? formatCurrency(itemPrice) : 'Price on request'} × {quantity}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -1013,7 +1004,7 @@ export default function FoodDelivery() {
                         </button>
                       </div>
                       <span className="font-semibold text-sm shrink-0 w-20 text-right">
-                        {itemPrice > 0 ? formatPrice(itemPrice * quantity) : '—'}
+                        {itemPrice > 0 ? formatCurrency(itemPrice * quantity) : '—'}
                       </span>
                     </div>
                   )
@@ -1026,7 +1017,7 @@ export default function FoodDelivery() {
               <div className="border-t px-5 py-4 space-y-3">
                 <div className="flex justify-between font-bold text-lg">
                   <span>Subtotal</span>
-                  <span>{formatPrice(cartTotalAmount)}</span>
+                  <span>{formatCurrency(cartTotalAmount)}</span>
                 </div>
                 <Button
                   className="w-full"
@@ -1086,7 +1077,7 @@ export default function FoodDelivery() {
                       <div key={id} className="flex justify-between text-sm">
                         <span>{name} × {quantity}</span>
                         <span className="font-medium">
-                          {price > 0 ? formatPrice(price * quantity) : '—'}
+                          {price > 0 ? formatCurrency(price * quantity) : '—'}
                         </span>
                       </div>
                     )
@@ -1115,7 +1106,7 @@ export default function FoodDelivery() {
                   {/* Always show item subtotal */}
                   <div className="flex justify-between text-sm">
                     <span>Item total</span>
-                    <span>{formatPrice(checkoutItemTotal ?? cartTotalAmount)}</span>
+                    <span>{formatCurrency(checkoutItemTotal ?? cartTotalAmount)}</span>
                   </div>
 
                   {/* Breakdown rows from Swiggy (delivery fee, GST, surge, discount…) */}
@@ -1124,8 +1115,8 @@ export default function FoodDelivery() {
                       <span className="text-muted-foreground">{row.label}</span>
                       <span className={row.amount < 0 ? 'text-green-600 font-medium' : ''}>
                         {row.amount < 0
-                          ? `− ${formatPrice(Math.abs(row.amount))}`
-                          : formatPrice(row.amount)}
+                          ? `− ${formatCurrency(Math.abs(row.amount))}`
+                          : formatCurrency(row.amount)}
                       </span>
                     </div>
                   ))}
@@ -1134,7 +1125,7 @@ export default function FoodDelivery() {
                     <span>To Pay</span>
                     <span>
                       {checkoutGrandTotal !== null
-                        ? formatPrice(checkoutGrandTotal)
+                        ? formatCurrency(checkoutGrandTotal)
                         : 'Awaiting Swiggy bill'}
                     </span>
                   </div>
@@ -1179,7 +1170,7 @@ export default function FoodDelivery() {
                 <span>Total</span>
                 <span>
                   {checkoutGrandTotal !== null
-                    ? formatPrice(checkoutGrandTotal)
+                    ? formatCurrency(checkoutGrandTotal)
                     : 'Awaiting Swiggy bill'}
                 </span>
               </div>
